@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0 — 2027-01-01
+
+- Use scoped references and short role assignments. Keep source records, owner authority and independent checks intact.
+- Add opt-in `status --brief`, `build --brief`, `check --brief` and paginated CSV `find QUERY --index` to the generator. Preserve detailed output, verification, blockers and warning paths.
+- Include a local test runner with complete logs, offline size tests and a calibrated release check. See [migration and rollback](MIGRATION.md). Schema v5 and shared module identities remain unchanged.
+
 ## 1.1.3 — 2027-01-01
 
 - One explicit workflow update covers the active game and the active game-dev installation. Check each independently against one stable release. A check-only request and a repeated current update make no changes.

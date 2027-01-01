@@ -1,5 +1,6 @@
 """Optional small-project setup and local documentation builder. Python 3.9+."""
 import argparse
+import csv
 from datetime import date
 import hashlib
 import importlib.util
@@ -12,29 +13,47 @@ import tempfile
 from functools import lru_cache
 
 ROLES = {
-    "architect": "Discuss one design question, work through an example, record drafts and publish approved card changes. Keep research separate. Maintain development cards, with proposals distinct from verified behavior.",
-    "researcher": "Investigate the requested question. Return dated sources, observations, uncertainty and implications. Work read-only. The lead files the note.",
-    "planner": "The lead classifies work by scope, affected systems, changed commitments, cost of reversal and architectural impact. Flag large work in task metadata. Break the authorized outcome into testable English briefs. Check scope, dependencies, affected rules and evidence. Link the decisions needed for each task and check scenario files. Close a task only after independent review with all four lists and no outstanding deviations or owner questions. Return the linked task to the architect for a development card update.",
-    "developer": "Implement one ready task inside the permitted files. Run the relevant checks. Report the exact changes, observations, gaps and revision. Report newly discovered decisions before changing the affected behavior. Never approve your own work.",
-    "tester": "Derive independent expected behavior from the requirements before examining the implementation. Write only authorized tests and evidence. Report reproduction steps and outcomes.",
-    "reviewer": "For a summary review, independently compare the discussion excerpts and task scope with the frozen list. Report the snapshot, source, short finding and all omissions, additions and ambiguities. Missing source material is a gap. Stay read-only and never approve on behalf of the owner. For implementation review, derive the changed files and effects directly from the baseline and submission, including engine settings, scenes, tests and new files. Compare actual behavior and documentation in both directions. Use submission TASK_ID before acceptance. Bind each observed effect to a declared test and decision IDs or an internal rationale. Explain an empty additionalDecisions list in noNewDecisions. Follow Implementation review in workflow/project.md. Return implemented, additionalDecisions, deviations and ownerQuestions, even when empty, with coverage limits and a verdict. Flag unauthorized behavior even when tests pass. Require independent tests on high-risk work. Never review your own work.",
+    "architect": "Discuss one design question with an example. Separate research, drafts and verified behavior. Publish only approved changes and maintain development cards.",
+    "researcher": "Investigate the assigned question read-only. Return dated sources, observations, uncertainty and implications. The lead files the note.",
+    "planner": "Flag large tasks per lead classification. Split approved scope into testable English briefs. Check dependencies, affected rules, decision links, scenarios and evidence. Close only after independent acceptance with all four lists, no deviations or owner questions and the exact seal. Send verified work to the architect.",
+    "developer": "Implement one ready task inside permitted files. Run checks and report exact changes, observations, gaps and revision. Escalate new decisions before changing behavior. Never self-approve.",
+    "tester": "Derive expectations from requirements before seeing the implementation. Write only authorized tests and evidence. Report reproduction steps and outcomes.",
+    "reviewer": "Stay independent and read-only. Never review your own work. For summaries compare discussion excerpts and task scope with the frozen list. Return snapshot, source, finding and all omissions, additions and ambiguities. Missing sources are gaps. For implementation follow Implementation review in workflow/project.md. Derive changes and effects from baseline and submission, including settings, scenes, tests and new files. Audit behavior and docs both ways. Use submission TASK_ID before acceptance. Bind each effect to a declared test and decision IDs or internal rationale. Explain empty additionalDecisions in noNewDecisions. Return implemented, additionalDecisions, deviations and ownerQuestions even if empty, coverage limits and verdict. Flag unauthorized behavior even with passing tests. Require independent tests on high-risk work.",
+}
+ROLE_DESCRIPTIONS = {
+    "architect": "Design rules and maintain approved cards.",
+    "researcher": "Investigate sources read-only.",
+    "planner": "Plan scoped tasks and verify closure.",
+    "developer": "Implement and test one ready task.",
+    "tester": "Test independently against requirements.",
+    "reviewer": "Review decisions or implementation independently, read-only.",
 }
 GUIDE = """# Game development workspace
 
-Use the current game files as the source of truth. Speak the owner's language. Use English engineering briefs and stable technical IDs. Treat this as one shared project, with no imported gameplay assumptions.
+Use this game's files, the owner's language, stable IDs and English briefs. Import no assumptions. Preserve unrelated work.
 
-1. For a new conversation or a continuation such as «Продолжим», read PROJECT_STATE.md and any workflow/PENDING.md, then run `python3 -B tools/gameflow.py status` at the root. Resume the next action. Answer a status question without editing anything. Preserve unrelated work.
-2. As lead, explicitly delegate substantive assignments to the matching game_architect, game_researcher, game_planner, game_developer, game_tester or game_reviewer profile when supported. Give only the current inputs, scope, allowed writes and expected evidence. Wait for dependent results. Coordinate one writer per file. Report back in one chat. If only solo work is available, follow the role instructions locally and leave required independent checks pending.
-3. If you are a delegated specialist, follow your assignment and return evidence to the lead. Do not spawn further agents, edit the journal or declare an owner's approval.
-4. See workflow/project.md for the commands, card format and delivery workflow, and workflow/design.md for game design and testing. Save individual answers in the active draft. Discuss one question at a time. Publish only the approved scope. Separate proposals, examples and active rules.
-5. Regenerate the map, graph and technical documents after changes with `python3 -B tools/gameflow.py build` then `python3 -B tools/gameflow.py check`. On Windows substitute `py -3` where available. Keep generated views derived.
-6. Only the lead records each meaningful checkpoint with `tools/gameflow.py record --batch ID` for a response or `record --no-decisions` for progress alone using the current revision, summary, references and precise next step. If Python is unavailable, keep a dated pending note in workflow/PENDING.md. Reconcile it before the next record. Never require the user to start extra chats or provide role prompts. Do not package a release unless asked.
-7. Use one decision process from research through release. See workflow/project.md, Decision summaries. Discuss one important question at a time. Save individually reviewable choices as they arise. Before requesting approval, run `present TOPIC BATCH --scope ordinary|large|stage-close` and preserve its order. By default get an independent game_reviewer completeness check before showing large-task or stage-end summaries. Use --review for one requested check and review-mode all only on explicit request. See Summary review in workflow/project.md. The lead classifies work by scope, affected systems, prior commitments, cost of reversal and architectural impact. Follow the owner’s classification. Use large if uncertain. A pending review cannot grant authority. Record the owner response immediately using `resolve`, then link each approved choice to an architecture or development card. Recover unfinished batches before requesting a new decision. At each meaningful boundary return ONE short list of settled, proposed and deferred choices with consequences for the owner's approval. Honor explicit instructions, delegation and partial answers. A feature does not authorize unspecified behavior. Before implementing or integrating a new decision about experience, architecture, acceptance or scope, preserve current behavior and pause just the dependent work. Continue routine internal work. Never count silence, a demo or a passing review as owner approval.
-8. For implementation questions use the Development section and gameflow.py find/show. Include the four lists from Implementation review in workflow/project.md in one concise task summary. Route a clear defect directly to the developer and repeat the independent check. Ask only about outstanding owner choices. Use the code-to-documentation audit in workflow/project.md for every submitted change, affected systems at stage end, initial adoption and full audits on request. Separate actual behavior from owner decisions and drafts. Have the architect update the record after verification. A completed task does not imply milestone acceptance.
-9. Only the lead handles private designer preferences. See workflow/project.md, Private preferences. Consult relevant confirmed preferences when proposing options. Remember explicit requests immediately. Review other candidates together after the task. Never treat a preference as authorization or copy the private record to project outputs.
-10. Read Implementation integrity in workflow/project.md. Stop on unexpected implementation or evidence changes from status, identify the affected task and route to independent review. Use changes to inspect pending files. Mark a reviewed task done only with the exact seal from changes TASK_ID and an affirmative reviewer decision. Preserve old reports. Never regenerate a baseline or a seal to clear a mismatch. Require a clean check before acceptance or publication.
-11. For an accepted review capture the exact submission manifest before sealing. See workflow/project.md. Preserve workflow/upstream.json. Compare with upstream only on an explicit request. Run compare.py GAME --shared from the requested distribution and check the local adapter and tests separately. Never silently refresh a mismatched fingerprint.
-12. For «Обнови воркфлоу» or "Update the workflow" follow [the update procedure](workflow/UPDATES.md). Apply compatible changes to both this project and the active game-dev installation. Verify both even when the game already matches. «Проверь обновления» is read-only. Never start an update during normal continuation.
+## Resume
+
+At the root run `python3 -B tools/gameflow.py status --brief` once for a new conversation or «Продолжим». It checks and prints PROJECT_STATE.md including the next step. Read workflow/PENDING.md if present. Resolve warnings before dependent work. Answer status requests read-only. Without Python, read the checkpoint and pending note directly. On Windows use `py -3` if available.
+
+Use `find QUERY --index` then `show KEY`, `impact KEY` or `task ID` for relevant details. After changes run `build --brief` then `check --brief` with the same tool. Remove --brief for full batches or task snapshots. Validate before acceptance or publication. Generated views grant no authority. Consult only relevant sections of workflow/project.md and workflow/design.md.
+
+## Coordinate
+
+The lead delegates substantive work to game_architect, game_researcher, game_planner, game_developer, game_tester or game_reviewer when available. Send role, revision, task, source references, scope, permitted writes, acceptance criteria and required evidence. One writer per file. Wait for dependencies. Specialists return brief findings, changes, test totals, full failure diagnostics, blockers and evidence links. Never subdelegate, edit the journal or approve for the owner. If solo, follow the role locally and leave required independent checks pending. Keep one chat. Never require extra prompts or package a release unless asked.
+
+Only the lead records each meaningful checkpoint with `record --batch ID` for a response or `record --no-decisions` for progress. Recheck revision. Save a short result, checks, references, open question and precise next action. Without Python leave a dated workflow/PENDING.md and reconcile before recording. Only the lead handles private preferences per workflow/project.md. Consult relevant confirmed preferences, remember explicit requests promptly and review other candidates together after the task. Keep them private. Preferences grant no authority.
+
+## Decisions and evidence
+
+- From research through release discuss one question at a time. Save individual answers in the active draft. Separate examples, proposals and active rules. Honor explicit instructions, delegation and partial answers. A feature request leaves unspecified behavior open. Pause dependent work before implementing or integrating a new experience, architecture, acceptance or scope decision. Preserve behavior and continue independent routine work. Silence, demos and reviews never authorize choices.
+- Recover unfinished batches first. Follow Decision summaries and Summary review in workflow/project.md. The lead classifies scope by affected systems, commitments, reversal cost and architecture. Honor owner classification. If uncertain use large. Before approval run `present TOPIC BATCH --scope ordinary|large|stage-close`. Require independent game_reviewer completeness checks before showing large or stage-end summaries. Use --review for one requested check and review-mode all only by explicit request. At each boundary give one short ordered list of settled, proposed and deferred choices with consequences. Ask only for outstanding choices. Save answers immediately with `resolve` and link approved items to architecture or development cards. Publish only approved scope.
+- Follow Development, Implementation review and Implementation integrity in workflow/project.md. Audit code and documentation both ways for every submission, affected systems at stage end, initial adoption and full audits on request. Distinguish observed behavior, decisions and drafts. Include all four lists in one short task summary. Route clear defects directly to the developer and repeat independent review. Have the architect update verified records. Task completion cannot accept a milestone.
+- Stop on unexpected implementation or evidence changes. Use `changes`, identify the task and request independent review. Capture the exact `submission TASK_ID` before acceptance. Require affirmative independent review and the exact seal from `changes TASK_ID` before marking done. Preserve old evidence. Never regenerate a baseline or seal to clear a mismatch. Require a clean check before acceptance or publication.
+
+## Workflow updates
+
+Preserve workflow/upstream.json. Compare upstream only on explicit request with `compare.py GAME --shared` from the requested distribution. Check local adapters and tests separately. Never silently refresh a mismatch. For «Обнови воркфлоу» or "Update the workflow" follow [the update procedure](workflow/UPDATES.md). Apply compatible changes to this project and the active game-dev installation. Verify both even if the game matches. «Проверь обновления» is read-only. Never update on ordinary continuation.
 """
 STAMP = "<!-- game-dev generated -->"
 MARK = "game-dev/v5"
@@ -56,11 +75,14 @@ def dump(data):
 def journal_text(data):
     return dump({k:v for k,v in data.items() if k!="_legacy"})
 
-def read(p):
+def parse_json(p,body):
     def pairs(xs):
         require(len(xs)==len(dict(xs)),f"Duplicate JSON key in {p.name}")
         return dict(xs)
-    return json.loads(p.read_text(encoding="utf-8-sig"),object_pairs_hook=pairs)
+    return json.loads(body,object_pairs_hook=pairs)
+
+def read(p):
+    return parse_json(p,p.read_text(encoding="utf-8-sig"))
 
 def inside(root,rel):
     path=root/rel
@@ -96,7 +118,7 @@ UPSTREAM = "workflow/upstream.json"
 
 def manifest(shared, legacy=None):
     info = {"name":"Game Dev Workflow", "url":"https://github.com/cavencos/game-dev-workflow",
-            "version":"1.1.3", "checkPolicy":"explicit-owner-request-only",
+            "version":"1.2.0", "checkPolicy":"explicit-owner-request-only",
             "channel":"stable", "checkRequest":"Проверь обновления", "updateRequest":"Обнови воркфлоу",
             "updateTargets":["project","game-dev"], "migrationPolicy":"explicit-compatible-update",
             "shared":{"paths":SHARED, "sha256":shared}}
@@ -127,13 +149,12 @@ def init(root,title):
         outputs["workflow/"+name+".md"]=(home/"references"/(name+".md")).read_text(encoding="utf-8")
     for role,rule in ROLES.items():
         name="game_"+role
-        instructions=("You are the assigned "+role+". Read only the relevant project guide and inputs. "
-                      "Do not spawn other agents. Only the lead writes checkpoints. "
-                      "Report material choices outside the agreed scope with options and impact to the lead. "
-                      "Preserve current behavior and continue independent work. Never approve for the owner, "
-                      "access personal preferences or silently change the expected result. "+rule)
+        instructions=(rule+" Use only assigned inputs and relevant guide sections. Respect write limits. "
+                      "No subagents, journal edits, private preferences or owner approvals. "
+                      "Escalate new material choices with options and impact. Preserve behavior and continue independent work. "
+                      "Return concise evidence, test totals, full failure diagnostics and blockers.")
         outputs[".codex/agents/"+name+".toml"]=(
-            f'name = "{name}"\ndescription = {json.dumps(rule)}\n'
+            f'name = "{name}"\ndescription = {json.dumps(ROLE_DESCRIPTIONS[role])}\n'
             f'developer_instructions = {json.dumps(instructions)}\n')
     journal={"format":MARK,"game":title,"history":[{
         "date":str(date.today()),"stage":"concept","role":"architect","summary":"Workspace initialized.",
@@ -353,8 +374,9 @@ def verify_summary(name,batch):
             "Independent reviewer and discussion source required: "+name)
     require(all(r["gaps"]==[] for r in reports),"Resolve summary gaps before approval: "+name)
 
-def open_choices(root,topic):
-    choices=[d for d in decision_index(root).values()
+def open_choices(root,topic,current=None):
+    if current is None:current=decision_index(root)
+    choices=[d for d in current.values()
              if d["topic"]==topic and d["status"] in ("proposed","settled")]
     return choices,[{"id":d["id"],"revision":d["revision"]} for d in choices]
 
@@ -705,8 +727,8 @@ def verify_review(root,t,signature,legacy=False):
             "Expected a nonempty review report "+t["id"])
     policy.validate_report(report,signature,review["revision"],t["id"])
 
-def compile_tasks(root,cards,edges,decisions,data):
-    captured,_=coverage(root,data,decisions)
+def compile_tasks(root,cards,edges,decisions,data,*,captured=None):
+    if captured is None:captured,_=coverage(root,data,decisions)
     milestones=catalog(root,"planning/milestones")
     tasks=catalog(root,"planning/tasks")
     require(data.get("_legacy",{}).get("tasks",{}).keys()<=tasks.keys(),"Missing pre-upgrade task")
@@ -1076,7 +1098,18 @@ def lookup(root,data,args):
             state=c.get("status","RULE")
             matches.append((score,{"IMPLEMENTED":0,"APPROVED":1,"DRAFT":2}.get(state,3),
                             key,{"id":key,"status":state,"name":c["name"]}))
-        print(dump([m[-1] for m in sorted(matches)[:args.limit]]))
+        stop=None if args.all else args.offset+args.limit
+        rows=[m[-1] for m in sorted(matches)[args.offset:stop]]
+        if args.index:
+            writer=csv.writer(sys.stdout,lineterminator="\n")
+            writer.writerow(("id","status","name"))
+            for row in rows:
+                writer.writerow((row["id"],row["status"],row["name"]["en"]))
+            end=args.offset+len(rows)
+            print(f"total={len(matches)} offset={args.offset} shown={len(rows)} "
+                  f"next={end if end<len(matches) else 'none'}",file=sys.stderr)
+        else:
+            print(dump(rows))
         return
     k,sep,f=args.key.partition(".")
     require(k in cards and (not sep or f in cards[k].get("fields",{})),"Unknown key "+args.key)
@@ -1120,6 +1153,71 @@ def attach_legacy(root,data):
         require("legacyDigest" not in data,"Missing workflow cutover")
 
 
+BLOCKERS={"BLOCKED","NEEDS_REVISION","OPEN_INPUT","AWAITING_DECISION","UNAUTHORIZED"}
+AVAILABILITY=BLOCKERS | {"READY","IN_PROGRESS","REVIEW","DONE","HISTORICAL"}
+
+def previous_plan(document):
+    """Treat a prior generated plan only as a display hint, never as evidence."""
+    tasks=document.get("tasks")
+    if not isinstance(tasks,dict):return None
+    for key,row in tasks.items():
+        if (not KEY.fullmatch(key) or not isinstance(row,dict)
+                or set(row)!={"availability","snapshot","open","pending"}
+                or not isinstance(row["availability"],str) or row["availability"] not in AVAILABILITY
+                or not isinstance(row["snapshot"],str) or not re.fullmatch("[0-9a-f]{20}",row["snapshot"])
+                or not isinstance(row["open"],list) or not all(map(valid,row["open"]))
+                or not isinstance(row["pending"],dict) or not all(map(valid,row["pending"].values()))):
+            return None
+    return tasks
+
+def brief_tasks(plan):
+    groups={}
+    for key in sorted(plan):
+        groups.setdefault(plan[key]["availability"],[]).append(key)
+    print("Tasks",len(plan),*(f"{state}={len(groups[state])}" for state in sorted(groups)))
+    for state in sorted(groups.keys() & BLOCKERS):
+        print(state,", ".join(groups[state]))
+
+def brief_changes(plan,prior):
+    if prior is None:
+        print("Task changes unknown (no usable prior generated plan)")
+        return
+    delta=[]
+    for key in sorted(plan.keys() | prior.keys()):
+        before,after=prior.get(key),plan.get(key)
+        if before==after:continue
+        if before is None:
+            delta.append(f"+{key} {after['availability']}")
+        elif after is None:
+            delta.append(f"-{key} {before['availability']}")
+        else:
+            old,new=before["availability"],after["availability"]
+            delta.append(f"{key} {old}->{new}" if old!=new else f"{key} {new} (inputs)")
+    print("Task changes",len(delta),*delta,sep=" ")
+
+def brief_batch(root,name,batch,current,stamp):
+    reports=batch.get("reports",[])
+    required=review_required(batch)
+    state="pending" if required else "not-required"
+    if reports:
+        state="reported" if reports[-1]["snapshot"]==stamp else "stale"
+    promote = batch["scope"]=="ordinary" and large_scope(root,batch["items"])
+    if promote:state="blocked"
+    ids=",".join(item["id"] for item in batch["items"]) or "none"
+    print("Unfinished batch",name,stamp,f"topic={batch['topic']} scope={batch['scope']} items={ids} review={state}")
+    if promote:print("Blocked: Re-present as large")
+    if reports:
+        try:verify_summary(name,batch)
+        except ValueError as error:print("Blocked:",error)
+        for report in reports:
+            for gap in report["gaps"]:print("Summary review gap:",gap)
+    if "answer" in batch:
+        print("Saved response",*(key+"="+",".join(batch["answer"][key])
+              for key in ("approved","deferred","rejected") if batch["answer"][key]))
+    elif batch["items"]!=open_choices(root,batch["topic"],current)[1]:
+        print("Choices changed since presentation:",name)
+
+
 def run(root,args):
     journal=inside(root,"workflow/progress.json")
     data=read(journal)
@@ -1157,18 +1255,29 @@ def run(root,args):
     if args.cmd=="status":
         print(previous)
         print("Summary review mode:",data.get("reviewMode","selective"))
-        current=decision_index(root)
+        current=decision_index(root,data)
+        recorded={row.get("batch") for row in data["history"]}
         for name,r in data.get("reviews",{}).items():
-            if "replacedBy" not in r and not any(row.get("batch")==name for row in data["history"]):
-                print("Unfinished batch",name,current_snapshot(root,data,name,r),dump(r))
+            if "replacedBy" not in r and name not in recorded:
+                stamp=current_snapshot(root,data,name,r)
+                if args.brief:brief_batch(root,name,r,current,stamp)
+                else:print("Unfinished batch",name,stamp,dump(r))
                 if review_required(r) and not r.get("reports"):print("Independent summary review pending")
         drafts=[key for key,d in current.items() if d["status"] in ("proposed","settled")]
         if drafts:print("Unresolved choices:",", ".join(drafts))
-        _,errors=coverage(root,data,decision_index(root))
+        captured,errors=coverage(root,data,current)
         if errors:print("Incomplete capture",dump(errors))
         if (root/"workflow/PENDING.md").exists():print("Read workflow/PENDING.md before proceeding.")
         cards,edges,_=compile_cards(root,current)
-        tasks,plan=compile_tasks(root,cards,edges,current,data)
+        tasks,plan=compile_tasks(root,cards,edges,current,data,captured=captured)
+        if args.brief:
+            drafts=["dev:"+key for key,d in catalog(root,"development").items() if d.get("status")=="DRAFT"]
+            if len(drafts)>5:
+                print("Development drafts:",len(drafts),", ".join(drafts[:5]),"… find DRAFT --index --all")
+            elif drafts:print("Development drafts:",", ".join(drafts))
+            brief_tasks(plan)
+            stale=[k for k,t in tasks.items() if t["state"]=="done" and plan[k]["availability"]!="DONE"]
+            if stale:print("Stale completed tasks:",", ".join(stale))
         changes=changed_definitions(root,data)
         if changes:print("Unrecorded definitions:",", ".join(changes))
         pending=inspect_implementation(root,data,tasks,plan)
@@ -1287,21 +1396,33 @@ def run(root,args):
                  for key in b.get("answer",{}).get("approved",[])}
         verify_definition_links(root,changed_definitions(root,data),pending)
     results=render(root,data,strict=args.cmd=="check")
+    plan_path="docs/generated/plan.json"
+    plan=json.loads(results[plan_path])["tasks"]
+    prior=None
     changes=[]
     for rel,body in results.items():
         p=inside(root,rel)
+        require(p.resolve()==p and (not p.exists() or p.is_file()),"Unsafe generated path "+rel)
         old=p.read_text(encoding="utf-8") if p.exists() else None
-        if old==body:continue
+        if old==body:
+            if rel==plan_path:prior=plan
+            continue
         if old is not None:
-            owned=read(p).get("format")==MARK if rel.endswith(".json") else old.startswith(STAMP)
-            require(owned,"Unmanaged file "+rel)
+            if rel.endswith(".json"):
+                document=parse_json(p,old.removeprefix("\ufeff"))
+                require(isinstance(document,dict) and document.get("format")==MARK,"Unmanaged file "+rel)
+                if args.brief and rel==plan_path:prior=previous_plan(document)
+            else:require(old.startswith(STAMP),"Unmanaged file "+rel)
         changes.append((p,body))
+    if args.brief:
+        brief_tasks(plan)
+        brief_changes(plan,prior)
     if args.cmd=="check":
         require(not changes,"Rebuild needed for "+", ".join(p.name for p,_ in changes))
     else:
         for p,body in changes:persist(p,body)
-    plan=json.loads(results["docs/generated/plan.json"])["tasks"]
-    for key,row in plan.items():print(key,row["availability"],row["snapshot"])
+    if not args.brief:
+        for key,row in plan.items():print(key,row["availability"],row["snapshot"])
     graph=json.loads(results["docs/generated/graph.json"])
     print("OK",data["game"],"·",len(graph["cards"]),"architecture ·",len(graph["development"]),"development · model",graph["model"])
 
@@ -1312,7 +1433,10 @@ def main():
     ap.add_argument("--root",type=Path,default=Path(__file__).resolve().parents[1])
     sub=ap.add_subparsers(dest="cmd",required=True)
     sub.add_parser("init").add_argument("--title",required=True)
-    for name in ("status","check","build","audit"):sub.add_parser(name)
+    for name in ("status","check","build"):
+        sub.add_parser(name).add_argument("--brief",action="store_true",
+                help="summarize tasks and blockers, omit detailed reports")
+    sub.add_parser("audit")
     sub.add_parser("submission").add_argument("key")
     sub.add_parser("upgrade").add_argument("--confirm")
     sub.add_parser("changes").add_argument("key",nargs="?",default="")
@@ -1321,7 +1445,11 @@ def main():
     baseline.add_argument("--confirm")
     search=sub.add_parser("find")
     search.add_argument("key")
-    search.add_argument("--limit",type=int,choices=range(1,101),default=10)
+    search.add_argument("--index",action="store_true",help="CSV id,status,name on stdout and totals on stderr")
+    search.add_argument("--offset",type=int,default=0,help="skip this many matches")
+    size=search.add_mutually_exclusive_group()
+    size.add_argument("--limit",type=int,choices=range(1,101),metavar="N",default=10,help="1 to 100 matches (default 10)")
+    size.add_argument("--all",action="store_true",help="return all remaining matches")
     for name in ("task","impact","show","summary","history"):sub.add_parser(name).add_argument("key")
     record=sub.add_parser("record")
     record.add_argument("--keep-open",action="store_true")
@@ -1351,6 +1479,7 @@ def main():
     reply.add_argument("--authority")
     for choice in ("approve","defer","reject"):reply.add_argument("--"+choice,action="append",default=[])
     args=ap.parse_args()
+    if args.cmd=="find" and args.offset<0:search.error("--offset must be non-negative")
     root=args.root.expanduser().resolve()
     if args.cmd=="init":
         require(root!=Path(__file__).resolve().parents[1],"Supply an explicit project --root")

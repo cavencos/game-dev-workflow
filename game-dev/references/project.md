@@ -20,10 +20,10 @@ For the generated workspace only, run the following from the project root. Prefi
 
 | Action | Use |
 |---|---|
-| `status` | Read the saved stage, revision, role, sources and next action |
-| `build` | Validate sources, regenerate `Start.html`, graph, English index, plan and checkpoint view |
-| `check` | Compare generated views to validated sources without changing files. Inspect task availability separately |
-| `find QUERY` | Search IDs, full field names, tags, tasks and code paths in the map. Quote a phrase and use --limit N for a narrow list |
+| `status --brief` | Read the verified checkpoint once with current blockers and pending review metadata. Use full status for the contents of open batches. |
+| `build --brief` | Validate sources, regenerate `Start.html`, graph, English index, plan and checkpoint view |
+| `check --brief` | Compare generated views to validated sources without changing files. Inspect task availability separately |
+| `find QUERY --index` | CSV of matching cards. Read totals and continuation on stderr. Pass `--offset N --limit N` or `--all` for complete coverage. Use full find for localized names. |
 | `show KEY` | Read one architecture card, field or dev:ID with status and evidence |
 | `audit` | List journal references to missing files without changing history. Reconcile against archives before making claims |
 | `changes` | Compare the on-disk implementation with the last accepted files, including untracked additions and removals |
@@ -45,7 +45,13 @@ Prefer relative paths with forward slashes inside records. Never overwrite anoth
 
 Inherit the user's model and reasoning settings by default. When supported and allowed by the user, use medium effort for a bounded lookup, mechanical edit or repeatable test. Retain high effort for architectural decisions, ambiguous implementation work, independent risk reviews and migrations. Let scope and uncertainty guide the choice. Never change global settings or assume an effort level is supported. Give each specialist the minimum relevant source material and reuse verified results.
 
+For generated 1.2+ projects prefer the concise commands above. Keep the detailed commands for earlier versions, requested evidence, ambiguous results and exact snapshots. A brief plan compares with the previous generated plan, which can be missing or stale. Inspect changes at build time. An unchanged check after a build describes the rebuilt plan. Never infer permission or historical behavior from a delta. Read full sources for affected items.
+
+Give specialists one English assignment, for example `{"role":"tester","revision":24,"task":"RUN-4","inputs":["Run.speed","RUN-4"],"writes":["tests/run.py"],"accept":["boundary speed"],"return":["observations","gaps","evidence"]}`. Include the actual scope, constraints and authority. Do not send private preferences, chat dumps or unrelated records. A reviewer derives expectations from source and inspects the actual diff independently. Return a short result with log paths, warnings, skips and all failures. Revalidate after compaction, source or branch changes.
+
 ## Decision summaries
+
+If waiting for an answer after presenting a batch, leave the question, batch ID and owner-dependent next step in the lead checkpoint. Use the supported progress-only note while no answer is recorded. Do not treat a proposal as approval. A saved response requires the actual linked batch. On resume, inspect any open batch even when a previous next step is still displayed.
 
 Apply this process to research, design, planning, prototypes, engineering, verification, release and later changes. Use existing project records where available. The file conventions below apply to new workspaces only.
 
