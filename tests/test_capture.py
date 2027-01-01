@@ -110,8 +110,12 @@ class Capture(unittest.TestCase):
         self.cmd('present','Result','First','--scope','ordinary')
         self.cmd('resolve','First','--approve','Count','--authority','Fixture')
         self.card()
+        self.write('planning/behavior',id='FinalCount',feature='Count',mode='specified',
+                   situation='The round ends.',expected='Show the count.',decisionRefs=['Count'],questions=[])
+        waiting=json.loads(self.cmd('behavior','FinalCount',error='approval required for Count'))
+        self.assertFalse(waiting['ready'])
         self.write('planning/milestones',id='Round',goal='Show results',features=['Count'],approval='Test')
-        task=dict(id='Display',feature='Count',system='Result',milestone='Round',outcome='Show count',
+        task=dict(id='Display',feature='Count',behaviorRef='FinalCount',system='Result',milestone='Round',outcome='Show count',
                   excludes='Restart',uses=['Result'],writes=[],accept=['Visible'],tests=['End round'],
                   after=[],state='planned',route='standard',reviewed=None)
         self.write('planning/tasks',**task)
@@ -125,6 +129,7 @@ class Capture(unittest.TestCase):
         self.write('planning/tasks',**task)
         self.cmd('task','Display',error='No active brief')
         self.cmd(*self.record,'--batch','First')
+        self.assertTrue(json.loads(self.cmd('behavior','FinalCount'))['ready'])
         self.cmd('build')
         self.assertIn('READY',self.cmd('task','Display'))
         self.assertIn('Recorded approvals: 1',self.cmd('check'))
@@ -275,6 +280,16 @@ class Capture(unittest.TestCase):
         before = journal.read_bytes()
         self.cmd('resolve', 'End', '--approve', 'Count', '--authority', 'Fixture', error='Stale stage review')
         self.assertEqual(journal.read_bytes(), before)
+
+    def test_behavior_draft_changes_invalidate_stage_review_before_task_creation(self):
+        draft=dict(id='Result',feature='Count',situation='The round ends.',expected='Show the count.',
+                   mode='specified',decisionRefs=[],questions=['Should the team score be included?'])
+        self.write('planning/behavior',**draft)
+        batch=self.prepare('End','stage-close','--empty')
+        self.review(batch)
+        self.write('planning/behavior',**dict(draft,questions=['Which players see the score?']))
+        self.review(batch,error='snapshot mismatch')
+        self.cmd(*self.record,'--batch','End',error='Stale stage review')
 
     def test_progress_alone_does_not_invalidate_stage_review(self):
         closing = self.prepare('End', 'stage-close', '--empty')
@@ -433,7 +448,10 @@ class Capture(unittest.TestCase):
         self.prepare('Invalid')
         self.cmd('resolve','Invalid','--approve','Fourth','--authority','Fixture',error='one replacement')
         self.write('planning/milestones',id='Round',goal='Show results',features=['Count'],approval='Test')
-        self.write('planning/tasks',id='Display',feature='Count',system='Result',milestone='Round',outcome='Show count',
+        self.write('planning/behavior',id='FinalCount',feature='Count',mode='specified',
+                   situation='The round ends.',expected='Show the count.',decisionRefs=['First'],questions=[])
+        self.cmd('behavior','FinalCount',error='approval required for First')
+        self.write('planning/tasks',id='Display',feature='Count',behaviorRef='FinalCount',system='Result',milestone='Round',outcome='Show count',
                    excludes='Restart',uses=['Result'],writes=[],accept=['Visible'],tests=['End round'],
                    after=[],state='planned',route='standard',reviewed=None,decisionRefs=['First'])
         self.assertIn('superseded',self.cmd('task','Display',error='No active brief'))

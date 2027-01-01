@@ -13,6 +13,10 @@ Lead one conversation in the owner's language. Use English identifiers, agent br
 - Follow the root route. For generated 1.2+ games use `python3 -B tools/gameflow.py status --brief` once. For older or custom games use their documented commands. Check PROJECT_STATE.md if the current output omitted it, and any newer workflow/PENDING.md. Resolve blockers first. Resume the exact action or pending question, never an unrelated queue. A new request preserves unrelated pending work. Answer status questions read-only. Report unavailable sources honestly.
 - For «Обнови воркфлоу» or “Update the workflow” use [paired updates](references/updates.md) for both the game and active installation. «Проверь обновления» is read-only. Respect a narrower scope. Never check for updates during normal work.
 
+## Before planning or implementation
+
+For new or changed mechanics, including engine work, use the architect and [Behavior before planning](references/design.md#behavior-before-planning) first. Check existing authority and playable evidence. Surface consequential gaps with a player example, trade-offs, recommendation and one question at a time. Save the agreed specification and check it before decomposition or engine edits. Skip repeat questions for covered work. Allow only explicitly bounded playtests or delegation for unresolved details. Keep technical checks internal and present the playable result once.
+
 ## Work in scope
 
 Use the project's named roles. Delegate substantive work when supported and authorized. Give one specialist the role, revision, task, authoritative IDs and paths, write scope, acceptance tests and evidence needed. Avoid unrelated history. Wait for dependencies. One writer per file. Specialists never delegate, approve for the owner, access private preferences or write the lead journal. Honor solo requests and disclose missing independent checks. Preserve model settings and [effort policy](references/project.md#effort-and-context).

@@ -29,6 +29,10 @@ class Integrity(unittest.TestCase):
                  '--summary', 'Fixture only', '--next', 'Verify selection', '--batch', 'Batch')
         self.save('planning/milestones', dict(id='Demo', goal='Selection', features=['Pick'],
                                                approval='Synthetic fixture'))
+        self.behavior = dict(id='Select', feature='Pick', mode='specified', decisionRefs=['Radius'],
+                             situation='Press 42 pixels from a target.', expected='The target is selected.',
+                             questions=[])
+        self.save('planning/behavior', self.behavior)
         (self.root / SOURCE).parent.mkdir(exist_ok=True)
 
     def save(self, section, data):
@@ -45,7 +49,7 @@ class Integrity(unittest.TestCase):
 
     def submit(self, key='Display'):
         first = key == 'Display'
-        task = dict(id=key, milestone='Demo', feature='Pick', system='Input',
+        task = dict(id=key, milestone='Demo', feature='Pick', behaviorRef='Select', system='Input',
                     outcome='Set radius' if first else 'Rename constant', excludes='Other input',
                     uses=['Input'], decisionRefs=['Radius'], writes=[SOURCE], accept=['Radius 42'],
                     tests=['Check radius'], after=[] if first else ['Display'],
@@ -97,6 +101,85 @@ class Integrity(unittest.TestCase):
         self.cmd('status', fail=True)
         self.cmd('build', fail=True)
         self.cmd('check', fail=True)
+
+    def test_new_proposal_cannot_rewrite_sealed_work_or_clear_new_tasks(self):
+        task = self.submit()
+        self.accept(task)
+        self.save('decisions', dict(id='Miss', topic='Input', behaviorRef='Select',
+                                    outcome='Choose the nearest target.', scope='Miss', impact='Selection'))
+        self.cmd('behavior', 'Select', fail=True)
+        self.cmd('check')
+        self.assertIn('Display DONE', self.cmd('build'))
+        self.save('planning/tasks', dict(task, state='historical'))
+        self.cmd('build')
+        self.cmd('check')
+        path = self.save('planning/behavior', dict(self.behavior, expected='Select the nearest target.'))
+        self.blocked()
+        path.unlink()
+        self.blocked()
+        self.save('planning/behavior', self.behavior)
+        self.cmd('check')
+
+    def test_changed_behavior_invalidates_the_stage_snapshot_and_review_seal(self):
+        self.accept(self.submit())
+        batch = json.loads(self.cmd('present', 'Demo', 'End', '--scope', 'stage-close', '--empty'))
+        review = ('review-summary', 'End', '--reviewer', 'Independent', '--source', 'Fixture tasks',
+                  '--note', 'Compared the completed work', '--snapshot', batch['snapshot'])
+        self.cmd(*review)
+        journal = self.root / 'workflow/progress.json'
+        before = journal.read_bytes()
+        self.save('planning/behavior', dict(self.behavior, situation='Press 50 pixels from a target.'))
+        self.cmd(*review, fail=True)
+        self.cmd('record', '--rev', '1', '--stage', 'design', '--role', 'architect',
+                 '--summary', 'Check completed work', '--next', 'Continue', '--batch', 'End', fail=True)
+        self.assertEqual(journal.read_bytes(), before)
+        self.blocked()
+        self.save('planning/behavior', self.behavior)
+        self.cmd('check')
+
+    def test_old_v5_seal_replays_without_authorizing_future_work(self):
+        # Fixed snapshot and evidence from the 1.2.0 release's Display fixture.
+        # Do not synthesize a replacement seal with the validator under test.
+        prior = '099dbf154e26cc96acf04f215f134c2bdb871475f072321238d8b01ca5a0febd'
+        snapshot = 'ac02e91d9bfa084b5d0e'
+        submission = dict(order=1, previous=prior,
+                          report='3e978fea62cf551509d4a6134ccc135edc84afe9512ed7a0498a26100984f6db',
+                          changes={SOURCE: dict(before=None,
+                              after='c3ceadbb623ad1171a724b79d8e25dd422250c42243881d238a37705bc7fbfaf')})
+        seal = dict(submission, digest='a885cabf2aefa69fa211e23cfc5b2d4e105b6d12294e5e8a407357224c41ca74')
+        task = self.submit()
+        del task['behaviorRef']
+        task.update(reviewed=snapshot)
+        task['review'].update(snapshot=snapshot, submission=submission, seal=seal)
+        (self.root / task['evidence']).write_bytes(f'build-1 {snapshot}\nAccepted.\n'.encode())
+        self.save('planning/tasks', task)
+        self.cmd('build', fail=True)
+        folder = self.root / 'docs/planning/behavior'
+        for path in folder.iterdir():
+            path.unlink()
+        folder.rmdir()
+        journal = self.root / 'workflow/progress.json'
+        data = json.loads(journal.read_bytes())
+        journal.write_text(json.dumps(dict(data, implementationBase=prior)), encoding='utf-8')
+        baseline = self.root / 'workflow/implementation.json'
+        baseline.write_text(json.dumps(dict(files={}, historical={}, origin='init')), encoding='utf-8')
+        path = self.accept(task)
+        evidence = path.read_bytes()
+        planned = dict(task, id='Next', state='planned', after=['Display'])
+        del planned['review'], planned['evidence']
+        self.save('planning/tasks', planned)
+        self.assertIn('Next OPEN_INPUT', self.cmd('build'))
+        self.cmd('task', 'Next', fail=True)
+        self.cmd('check')
+        self.assertEqual(evidence, path.read_bytes())
+        self.save('planning/tasks', dict(planned, state='working'))
+        self.cmd('build', fail=True)
+        self.save('planning/tasks', planned)
+        self.save('planning/tasks', dict(task, state='historical'))
+        self.cmd('build')
+        self.cmd('check')
+        (self.root / task['evidence']).write_bytes(b'changed')
+        self.blocked()
 
     def test_reviewed_code_change_still_requires_fresh_stage_review(self):
         self.accept(self.submit())

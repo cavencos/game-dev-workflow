@@ -53,14 +53,145 @@ class CompactTests(unittest.TestCase):
         field = dict(name=self.labels, description=self.labels, mode='config', status='open',
                      type='integer', domain='positive', unit=None, value=None)
         self.save('architecture', dict(card, id='Bonus', fields={'Amount': field}))
-        self.run_cli('record', '--rev', '0', '--stage', 'design', '--role', 'architect',
-                     '--batch', 'Start', '--summary', 'Scoring fixture', '--next', 'Review the scoring tests')
         self.save('planning/milestones', dict(id='Demo', goal='Feedback', features=['Points'],
                                                approval='Fixture'))
-        return dict(id='Display', feature='Points', milestone='Demo', system='Score',
+        self.save('planning/behavior', dict(id='EndScore', feature='Points', mode='specified',
+                                           situation='The round ends.', expected='Show the points earned.',
+                                           decisionRefs=['Count'], questions=[]))
+        task = dict(id='Display', feature='Points', behaviorRef='EndScore', milestone='Demo', system='Score',
                     outcome='Show score', excludes='Restart', uses=['Score'], writes=[],
                     accept=['Visible'], tests=['End round'], after=[], state='planned',
                     route='standard', reviewed=None, decisionRefs=['Count'])
+        if self.choice.get("taskIds"):
+            self.save("planning/tasks", task)
+        self.run_cli('record', '--rev', '0', '--stage', 'design', '--role', 'architect',
+                     '--batch', 'Start', '--summary', 'Scoring fixture', '--next', 'Review the scoring tests')
+        return task
+
+    def test_behavior_preflight_and_handoff_use_the_same_record(self):
+        task = self.prepare()
+        self.assertFalse(list((self.root / 'docs/planning/tasks').glob('*.json')))
+        path = self.root / 'docs/planning/behavior/EndScore.json'
+        spec = json.loads(path.read_bytes())
+        before = self.tree()
+        result = json.loads(self.run_cli('behavior', 'EndScore').stdout)
+        scope = result.pop('decisionScope')
+        self.assertEqual(scope['Count']['outcome'], self.choice['outcome'])
+        self.assertEqual(scope['Count']['approval'], 'reviews/Start')
+        self.assertEqual(result, dict(behavior=spec, ready=True, problems=[]))
+        missing = json.loads(self.run_cli('behavior', 'Missing', error='Missing behavior spec').stdout)
+        self.assertFalse(missing['ready'])
+        self.assertEqual(before, self.tree())
+        self.save('planning/tasks', task)
+        self.run_cli('build')
+        task['reviewed'] = json.loads(self.plan.read_bytes())['tasks']['Display']['snapshot']
+        self.save('planning/tasks', task)
+        state, brief = self.run_cli('task', 'Display').stdout.strip().split('\n\n')
+        self.assertEqual(json.loads(state)['availability'], 'READY')
+        self.assertEqual(json.loads(brief)['behavior'], spec)
+        self.save('planning/behavior', dict(spec, expected='Show team points.'))
+        updated = json.loads(self.run_cli('task', 'Display', error='No active brief').stdout)
+        self.assertEqual(updated['availability'], 'NEEDS_REVISION')
+        self.assertNotEqual(updated['snapshot'], task['reviewed'])
+        self.assertIn('NEEDS_REVISION Display', self.run_cli('build', '--brief').stdout)
+
+    def test_behavior_gaps_block_planning_and_active_work(self):
+        task = self.prepare()
+        path = self.root / 'docs/planning/behavior/EndScore.json'
+        spec = json.loads(path.read_bytes())
+        no_ref = dict(task)
+        del no_ref['behaviorRef']
+        self.save('planning/tasks', no_ref)
+        self.assertIn('Missing behaviorRef', self.run_cli('build').stdout)
+        before = json.loads(self.plan.read_bytes())['tasks']['Display']
+        self.assertEqual(before['availability'], 'OPEN_INPUT')
+        self.save('planning/tasks', dict(no_ref, reviewed=before['snapshot']))
+        self.run_cli('task', 'Display', error='No active brief')
+        self.save('planning/tasks', dict(no_ref, state='working', reviewed=before['snapshot']))
+        self.run_cli('build', error='Missing behaviorRef')
+        for item, reason in [(None, 'Missing behavior spec'),
+                             (dict(spec, expected=' '), 'missing expected'),
+                             (dict(spec, questions=['Show team points?']), 'Show team points?')]:
+            with self.subTest(problem=reason):
+                if item is None:
+                    path.unlink()
+                else:
+                    self.save('planning/behavior', item)
+                self.save('planning/tasks', task)
+                contents = self.tree()
+                preflight = json.loads(self.run_cli('behavior', 'EndScore', error=reason).stdout)
+                self.assertFalse(preflight['ready'])
+                self.assertEqual(contents, self.tree())
+                state = json.loads(self.run_cli('task', 'Display', error='No active brief').stdout)
+                self.assertEqual(state['availability'], 'OPEN_INPUT')
+                self.assertEqual(state['open'], preflight['problems'])
+                for phase in ('working', 'review'):
+                    self.save('planning/tasks', dict(task, state=phase, reviewed=state['snapshot']))
+                    self.run_cli('build', error=reason)
+                    self.run_cli('submission', 'Display', error=reason)
+
+    def test_preflight_honors_the_original_task_scope(self):
+        self.choice["taskIds"] = ["Display"]
+        task = self.prepare()
+        self.save("planning/tasks", task)
+        spec = json.loads((self.root / "docs/planning/behavior/EndScore.json").read_bytes())
+        self.run_cli("behavior", "EndScore")
+        for key, feature in (("Elsewhere", "Points"), ("EndScore", "Other")):
+            self.save("planning/behavior", dict(spec, id=key, feature=feature))
+            result = self.run_cli("behavior", key, error="Outside task scope")
+            self.assertFalse(json.loads(result.stdout)["ready"])
+
+    def test_decisions_scoped_before_task_ids_cannot_be_omitted(self):
+        task = self.prepare()
+        extra = dict(self.choice, id='Team', behaviorRef='EndScore', outcome='Include the team score.')
+        self.save('decisions', extra)
+        self.run_cli('behavior', 'EndScore', error='open decision: Team')
+        self.save('planning/tasks', task)
+        self.assertIn('open decision: Team', self.run_cli('build').stdout)
+        self.save('decisions', dict(extra, status='settled'))
+        self.run_cli('behavior', 'EndScore', error='open decision: Team')
+        self.run_cli('present', 'Scoring', 'More', '--scope', 'ordinary')
+        self.run_cli('resolve', 'More', '--approve', 'Team', '--authority', 'Synthetic fixture')
+        self.save('development', dict(id='TeamResult', name=self.labels, description=self.labels,
+                                      status='APPROVED', decision='Team', decisions=[2]))
+        self.run_cli('record', '--rev', '1', '--stage', 'design', '--role', 'architect',
+                     '--batch', 'More', '--summary', 'Team results', '--next', 'Review the scoring tests')
+        self.run_cli('behavior', 'EndScore', error='omits approved decision: Team')
+        self.assertIn('omits approved decision: Team', self.run_cli('build').stdout)
+        spec = json.loads((self.root / 'docs/planning/behavior/EndScore.json').read_bytes())
+        spec.update(decisionRefs=['Count', 'Team'], expected='Include the team score.')
+        self.save('planning/behavior', dict(spec, id='Elsewhere'))
+        self.run_cli('behavior', 'Elsewhere', error='scoped to behavior EndScore')
+        self.save('planning/behavior', dict(spec, id='Elsewhere', decisionRefs=['Count']))
+        self.save('planning/tasks', dict(task, behaviorRef='Elsewhere', decisionRefs=['Count', 'Team']))
+        self.assertIn('scoped to behavior EndScore', self.run_cli('build').stdout)
+        self.save('planning/tasks', task)
+        self.save('planning/behavior', spec)
+        self.run_cli('behavior', 'EndScore')
+        self.assertIn('missing task links Team', self.run_cli('build').stdout)
+        self.save('planning/tasks', dict(task, decisionRefs=spec['decisionRefs']))
+        self.assertIn('Display NEEDS_REVISION', self.run_cli('build').stdout)
+        self.save('decisions', dict(extra, status='approved'))
+        self.run_cli('behavior', 'EndScore', error='open decision: Team')
+
+    def test_explain_rejected_and_deferred_behavior_before_active_work(self):
+        task = self.prepare()
+        for key in ('Team', 'Bonus'):
+            self.save('decisions', dict(self.choice, id=key, behaviorRef='EndScore', outcome='Include '+key))
+        self.run_cli('present', 'Scoring', 'More', '--scope', 'ordinary')
+        self.run_cli('resolve', 'More', '--defer', 'Team', '--reject', 'Bonus', '--authority', 'Fixture')
+        self.run_cli('record', '--rev', '1', '--stage', 'design', '--role', 'architect',
+                     '--batch', 'More', '--summary', 'Only own score', '--next', 'Review the scoring tests')
+        self.run_cli('behavior', 'EndScore')
+        for exclusions in ({}, {'Team': 'Skip teammates.'}, {'Bonus': 'No bonus.', 'Team': ' '}):
+            self.save('planning/tasks', dict(task, excludedDecisions=exclusions))
+            self.run_cli('build', error='excludes deferred or rejected choices')
+        task.update(excludedDecisions={'Bonus': 'No bonus.', 'Team': 'Skip teammates.'})
+        self.save('planning/tasks', task)
+        self.run_cli('build')
+        task['reviewed'] = json.loads(self.plan.read_bytes())['tasks']['Display']['snapshot']
+        self.save('planning/tasks', task)
+        self.assertIn('READY', self.run_cli('task', 'Display').stdout)
 
     def test_brief_delta_includes_snapshot_changes_and_removals(self):
         task = self.prepare()

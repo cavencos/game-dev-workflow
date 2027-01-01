@@ -33,11 +33,14 @@ class Inventory(unittest.TestCase):
         game = ["main.py", "src/input.cpp", "Assets/Scenes/Home.unity", "Assets/Actors/Player.cs",
                 "ProjectSettings/InputManager.asset", "project.godot", "map.tscn", "scripts/hero.gd",
                 "Game/Config/DefaultInput.ini", "Game/Shaders/Sky.usf", "Game/Game.uproject",
-                "Game/Content/Home.umap", "test/data.json", "reports/helper.js", "tools/importer.py"]
+                "Game/Content/Home.umap", "test/data.json", "reports/helper.js", "tools/importer.py",
+                "docs/planning/behavior/helper.js", "Game/docs/planning/behavior/Select.json",
+                "docs/planning/behavior/sub/Select.json", "docs/planning/behavior/1invalid.json"]
         ignored = ["node_modules/demo/main.js", "Library/Editor/Settings.json", "build/main.cpp",
                    "Game/Plugins/Test/Intermediate/Private.h", ".git/config.json", "Game/Saved/save.json",
                    "UserSettings/editor.json", ".godot/scene.cfg", "Game/Config/Local/custom.ini",
-                   "reports/Task.json", "review.md", "review.txt", ".env.json", "secrets.json"]
+                   "reports/Task.json", "review.md", "review.txt", ".env.json", "secrets.json",
+                   "docs/planning/behavior/Select.json"]
         for name in game + ignored:
             self.put(name)
         self.assertEqual(list(inventory.scan(self.root)), sorted(game))

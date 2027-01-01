@@ -89,6 +89,8 @@ def tracked(name, *, ignored=ignored_path):
     user_settings = len(path.parts) == 1 or path.parent.name.lower() == "config"
     if leaf == "defaultcrypto.ini" or (user_settings and ext == ".ini" and leaf.startswith("user")):
         return False
+    if re.fullmatch(r"docs/planning/behavior/[A-Za-z][A-Za-z0-9_-]*\.json", name):
+        return False
     if ext == ".json" and name.startswith((*_CATALOGS, "reports/")):
         return False
     # Keep root-level legacy reports, reference docs and dedicated evidence

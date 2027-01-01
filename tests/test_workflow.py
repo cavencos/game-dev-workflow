@@ -137,11 +137,15 @@ class WorkflowTests(unittest.TestCase):
         labels = {'ru': 'Очки', 'en': 'Score'}
         save('architecture', dict(id='Score', kind='system', name=labels, description=labels, decision='Show'))
         save('planning/milestones', dict(id='Round', goal='Feedback', features=['Score'], approval='Fixture'))
-        task = dict(id='Display', feature='Score', system='Score', milestone='Round', outcome='Show score',
+        for key, result in [('Show', 'Show score'), ('Retry', 'Prompt to retry')]:
+            save('planning/behavior', dict(id=key, feature='Score', mode='specified',
+                                            situation='The round ends.', expected=result,
+                                            decisionRefs=[key], questions=[]))
+        task = dict(id='Display', feature='Score', behaviorRef='Show', system='Score', milestone='Round', outcome='Show score',
                     excludes='Restart', uses=['Score'], writes=[], accept=['Visible'], tests=['End round'],
                     after=[], state='planned', route='standard', reviewed=None, decisionRefs=['Show'])
         save('planning/tasks', task)
-        save('planning/tasks', dict(task, id='Again', outcome='Prompt to retry', decisionRefs=['Retry']))
+        save('planning/tasks', dict(task, id='Again', behaviorRef='Retry', outcome='Prompt to retry', decisionRefs=['Retry']))
         task['reviewed'] = plan()['Display']['snapshot']
         save('planning/tasks', task)
         rows = plan()

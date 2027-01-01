@@ -104,3 +104,91 @@ def check_shared(root, manifest, paths):
     actual = shared_state(root, paths)
     require(manifest.get("sha256") == actual, "Shared workflow files differ from the adopted revision. "
             "Compare with upstream before accepting changes.")
+
+
+def behavior(root, key, approved, *, feature=None, refs=None):
+    """Check a design slice before planning and again for each consuming task.
+
+    The adapters supply recorded authority. Never infer it from this document.
+    Return the actual input for the task fingerprint, including unfinished drafts.
+    """
+    if key is None:
+        return None, ["Missing behaviorRef. Review player behavior before planning."]
+    require(text(key) and re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", key),
+            "Invalid behaviorRef. Use a single behavior ID.")
+    base = Path(root).resolve()
+    path = base
+    for part in ("docs", "planning", "behavior", key + ".json"):
+        path = path / part
+        require(not path.is_symlink() and base in path.resolve().parents,
+                "Unsafe behavior path " + key)
+    if not path.exists():
+        return None, ["Missing behavior spec " + key]
+    matches = [p.name for p in path.parent.iterdir() if p.name.casefold() == path.name.casefold()]
+    require(matches == [path.name], "Ambiguous or incorrectly cased behavior ID " + key)
+    require(path.is_file() and path.stat().st_size <= 2_000_000, "Invalid behavior file " + key)
+
+    def unique(pairs):
+        record = dict(pairs)
+        require(len(record) == len(pairs), "Duplicate behavior field " + key)
+        return record
+
+    spec = json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=unique)
+    require(isinstance(spec, dict) and spec.get("id") == key, "Behavior ID mismatch " + key)
+    issues = []
+    prefix = "Behavior " + key + ": "
+
+    def check(ok, message):
+        if not ok:
+            issues.append(prefix + message)
+
+    fields = {"id", "feature", "mode", "situation", "expected", "decisionRefs", "questions"}
+    mode = spec.get("mode")
+    check(mode in ("specified", "preserve", "playtest", "delegated"), "choose a valid mode")
+    for field in ("feature", "situation", "expected"):
+        check(text(spec.get(field)), "missing " + field)
+    if feature is not None:
+        check(spec.get("feature") == feature, "wrong feature")
+    if "questions" in spec:
+        distinct(spec["questions"], prefix + "questions")
+        for question in spec["questions"]:
+            check(False, "open question: " + question)
+    else:
+        check(False, "list questions explicitly")
+    required = distinct(spec.get("decisionRefs", []), prefix + "decisionRefs")
+    check(required, "link recorded decisions")
+    if refs is not None:
+        missing = required - distinct(refs, prefix + "task decisionRefs")
+        check(not missing, "missing task links " + ", ".join(sorted(missing)))
+    missing = required.difference(approved)
+    check(not missing, "approval required for " + ", ".join(sorted(missing)))
+    if mode == "preserve":
+        fields.add("baseline")
+        check(text(spec.get("baseline")), "identify the existing behavior and its evidence")
+    if mode in ("playtest", "delegated"):
+        name, keys = (("trial", {"variable", "setup", "observe", "decide", "authority"})
+                      if mode == "playtest" else ("delegation", {"scope", "limits", "authority"}))
+        fields.add(name)
+        extra = spec.get(name, {})
+        require(isinstance(extra, dict) and set(extra) <= keys, prefix + "invalid " + name)
+        for k in sorted(keys):
+            check(text(extra.get(k)), "missing " + name + "." + k)
+        check(text(extra.get("authority")) and extra["authority"] in required,
+              "link explicit " + name + " authority to a decision")
+    require(set(spec) <= fields, prefix + "unexpected field(s) " + ", ".join(sorted(set(spec)-fields)))
+    return spec, issues
+
+
+def task_limits(spec, scopes, lookup, feature_field):
+    """Task-only authority can cover only its original tasks on this behavior."""
+    limits = {ref: set(scopes[ref]) for ref in (spec or {}).get("decisionRefs", [])
+              if scopes.get(ref)}
+    if not limits:
+        return []
+    for key in sorted(set.intersection(*limits.values())):
+        task = lookup(key)
+        if (task and task.get("id") == key and task.get("behaviorRef") == spec["id"]
+                and task.get(feature_field) == spec.get("feature")
+                and set(limits) <= set(task.get("decisionRefs", []))):
+            return []
+    return ["Outside task scope for this behavior: " + ", ".join(sorted(limits))]

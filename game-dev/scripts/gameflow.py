@@ -13,11 +13,11 @@ import tempfile
 from functools import lru_cache
 
 ROLES = {
-    "architect": "Discuss one design question with an example. Separate research, drafts and verified behavior. Publish only approved changes and maintain development cards.",
+    "architect": "Follow Behavior before planning in workflow/design.md. Before task breakdown, check existing decisions. For new behavior give the lead a player-visible situation, options, a recommendation with consequences and one open question at a time. Save answers in the draft and prepare the behavior record. Reuse an approved baseline for covered fixes. Separate research, drafts and verified behavior. Publish only approved changes and maintain development cards.",
     "researcher": "Investigate the assigned question read-only. Return dated sources, observations, uncertainty and implications. The lead files the note.",
-    "planner": "Flag large tasks per lead classification. Split approved scope into testable English briefs. Check dependencies, affected rules, decision links, scenarios and evidence. Close only after independent acceptance with all four lists, no deviations or owner questions and the exact seal. Send verified work to the architect.",
-    "developer": "Implement one ready task inside permitted files. Run checks and report exact changes, observations, gaps and revision. Escalate new decisions before changing behavior. Never self-approve.",
-    "tester": "Derive expectations from requirements before seeing the implementation. Write only authorized tests and evidence. Report reproduction steps and outcomes.",
+    "planner": "Follow Behavior before planning in workflow/design.md. Run behavior ID before splitting work. Verify the situation and expected result against recorded decisions. Return gaps to the lead. Limit trials and delegation to authorized bounds. Link each testable English brief via behaviorRef. Flag large tasks per lead classification. Check dependencies, affected rules, decision links, scenarios and evidence. Close only after independent acceptance with all four lists, no deviations or owner questions and the exact seal. Send verified work to the architect.",
+    "developer": "Read task ID and its behavior record. Implement one ready task inside permitted files. Preserve the baseline on fixes. Respect trial and delegation limits. Run checks and report exact changes, observations, gaps and revision. Escalate new decisions before changing behavior. Never self-approve.",
+    "tester": "Derive expectations from the approved situation, expected result and requirements before seeing the implementation. Write only authorized tests and evidence. Report reproduction steps and outcomes.",
     "reviewer": "Stay independent and read-only. Never review your own work. For summaries compare discussion excerpts and task scope with the frozen list. Return snapshot, source, finding and all omissions, additions and ambiguities. Missing sources are gaps. For implementation follow Implementation review in workflow/project.md. Derive changes and effects from baseline and submission, including settings, scenes, tests and new files. Audit behavior and docs both ways. Use submission TASK_ID before acceptance. Bind each effect to a declared test and decision IDs or internal rationale. Explain empty additionalDecisions in noNewDecisions. Return implemented, additionalDecisions, deviations and ownerQuestions even if empty, coverage limits and verdict. Flag unauthorized behavior even with passing tests. Require independent tests on high-risk work.",
 }
 ROLE_DESCRIPTIONS = {
@@ -34,19 +34,20 @@ Use this game's files, the owner's language, stable IDs and English briefs. Impo
 
 ## Resume
 
-At the root run `python3 -B tools/gameflow.py status --brief` once for a new conversation or «Продолжим». It checks and prints PROJECT_STATE.md including the next step. Read workflow/PENDING.md if present. Resolve warnings before dependent work. Answer status requests read-only. Without Python, read the checkpoint and pending note directly. On Windows use `py -3` if available.
+At the root run `python3 -B tools/gameflow.py status --brief` once per new chat or «Продолжим». It verifies and shows PROJECT_STATE.md with next steps. Read workflow/PENDING.md if present. Resolve warnings before dependent work. Answer status requests read-only. Without Python read both files directly. On Windows try `py -3`.
 
-Use `find QUERY --index` then `show KEY`, `impact KEY` or `task ID` for relevant details. After changes run `build --brief` then `check --brief` with the same tool. Remove --brief for full batches or task snapshots. Validate before acceptance or publication. Generated views grant no authority. Consult only relevant sections of workflow/project.md and workflow/design.md.
+Use `find QUERY --index` then `show KEY`, `impact KEY` or `task ID`. After changes run `build --brief` then `check --brief`. Omit --brief for full batches or task snapshots. Generated views grant no authority. Read only relevant guide sections.
 
 ## Coordinate
 
 The lead delegates substantive work to game_architect, game_researcher, game_planner, game_developer, game_tester or game_reviewer when available. Send role, revision, task, source references, scope, permitted writes, acceptance criteria and required evidence. One writer per file. Wait for dependencies. Specialists return brief findings, changes, test totals, full failure diagnostics, blockers and evidence links. Never subdelegate, edit the journal or approve for the owner. If solo, follow the role locally and leave required independent checks pending. Keep one chat. Never require extra prompts or package a release unless asked.
 
-Only the lead records each meaningful checkpoint with `record --batch ID` for a response or `record --no-decisions` for progress. Recheck revision. Save a short result, checks, references, open question and precise next action. Without Python leave a dated workflow/PENDING.md and reconcile before recording. Only the lead handles private preferences per workflow/project.md. Consult relevant confirmed preferences, remember explicit requests promptly and review other candidates together after the task. Keep them private. Preferences grant no authority.
+Only the lead records checkpoints with `record --batch ID` for a response or `record --no-decisions` for progress. Recheck revision. Save result, checks, references, open question and next action. Without Python date workflow/PENDING.md and reconcile before recording. Only the lead handles private preferences per workflow/project.md. Consult relevant confirmed preferences, remember explicit requests promptly and review other candidates together after the task. Preferences grant no authority.
 
 ## Decisions and evidence
 
-- From research through release discuss one question at a time. Save individual answers in the active draft. Separate examples, proposals and active rules. Honor explicit instructions, delegation and partial answers. A feature request leaves unspecified behavior open. Pause dependent work before implementing or integrating a new experience, architecture, acceptance or scope decision. Preserve behavior and continue independent routine work. Silence, demos and reviews never authorize choices.
+- Follow Behavior before planning in workflow/design.md. Before task breakdown the lead and architect check existing decisions. For new behavior show a player-visible case, options and a recommendation with consequences. Ask one question at a time. Save each answer in the draft. Honor explicit and partial answers. Skip discussion for covered fixes. After capture require `behavior ID` to pass before splitting work. Link briefs via behaviorRef. Leave choices open only within approved limits for trials or delegation.
+- Pause dependent work for new experience, architecture, acceptance or scope decisions. Preserve behavior and continue independent routine work. Silence, demos and reviews never authorize choices.
 - Recover unfinished batches first. Follow Decision summaries and Summary review in workflow/project.md. The lead classifies scope by affected systems, commitments, reversal cost and architecture. Honor owner classification. If uncertain use large. Before approval run `present TOPIC BATCH --scope ordinary|large|stage-close`. Require independent game_reviewer completeness checks before showing large or stage-end summaries. Use --review for one requested check and review-mode all only by explicit request. At each boundary give one short ordered list of settled, proposed and deferred choices with consequences. Ask only for outstanding choices. Save answers immediately with `resolve` and link approved items to architecture or development cards. Publish only approved scope.
 - Follow Development, Implementation review and Implementation integrity in workflow/project.md. Audit code and documentation both ways for every submission, affected systems at stage end, initial adoption and full audits on request. Distinguish observed behavior, decisions and drafts. Include all four lists in one short task summary. Route clear defects directly to the developer and repeat independent review. Have the architect update verified records. Task completion cannot accept a milestone.
 - Stop on unexpected implementation or evidence changes. Use `changes`, identify the task and request independent review. Capture the exact `submission TASK_ID` before acceptance. Require affirmative independent review and the exact seal from `changes TASK_ID` before marking done. Preserve old evidence. Never regenerate a baseline or seal to clear a mismatch. Require a clean check before acceptance or publication.
@@ -118,7 +119,7 @@ UPSTREAM = "workflow/upstream.json"
 
 def manifest(shared, legacy=None):
     info = {"name":"Game Dev Workflow", "url":"https://github.com/cavencos/game-dev-workflow",
-            "version":"1.2.0", "checkPolicy":"explicit-owner-request-only",
+            "version":"1.3.0", "checkPolicy":"explicit-owner-request-only",
             "channel":"stable", "checkRequest":"Проверь обновления", "updateRequest":"Обнови воркфлоу",
             "updateTargets":["project","game-dev"], "migrationPolicy":"explicit-compatible-update",
             "shared":{"paths":SHARED, "sha256":shared}}
@@ -160,7 +161,7 @@ def init(root,title):
         "date":str(date.today()),"stage":"concept","role":"architect","summary":"Workspace initialized.",
         "next":"Use the owner's brief to identify the core player action and the smallest playable test. Ask only for a missing decision.",
         "refs":[]}]}
-    for folder in ("architecture","development","decisions","topics","research","planning/milestones","planning/tasks"):
+    for folder in ("architecture","development","decisions","topics","research","planning/milestones","planning/behavior","planning/tasks"):
         outputs["docs/"+folder+"/.gitkeep"]=""
     root.mkdir(parents=True,exist_ok=True)
     # Never merge into another workflow. Existing engine files may coexist.
@@ -180,14 +181,14 @@ def init(root,title):
             "# Keep binary and unfamiliar inputs byte-exact across checkouts.\n"
             "* -text\n.gitattributes text eol=lf\n"
             +"".join(f"{pattern} text=auto eol=lf\n" for pattern in sorted(patterns)))
-    baseline={"origin":"init","files":scanner.scan(root),"historical":{}}
+    baseline={"origin":"init","files":scanner.scan(root),"historical":{},"behaviorRequired":True}
     journal["implementationBase"]=integrity_hash(baseline)
     outputs[BASELINE]=dump(baseline)
     outputs["workflow/progress.json"]=dump(journal)
     made=[]
     try:
         for folder in (".codex/agents","docs/architecture","docs/development","docs/decisions","docs/research","docs/topics",
-                       "docs/planning/milestones","docs/planning/tasks","docs/generated","tools","workflow"):
+                       "docs/planning/milestones","docs/planning/behavior","docs/planning/tasks","docs/generated","tools","workflow"):
             p=inside(root,folder)
             if not p.exists():
                 for sub in reversed([p,*p.parents]):
@@ -296,6 +297,7 @@ def decision_index(root,data=None):
         require(status in ("proposed","settled","deferred","rejected","approved"),"Invalid status "+key)
         require(all(valid(d.get(k)) for k in ("outcome","scope","impact")),"Missing outcome, scope or impact "+key)
         strings(d.get("alternatives",[]),key+" alternatives")
+        if "behaviorRef" in d:identifier(d["behaviorRef"])
         for task in strings(d.get("taskIds",[]),key+" taskIds"):
             identifier(task)
         revision=digest({k:v for k,v in d.items() if k not in ("approval","reviewed","status")})
@@ -354,6 +356,12 @@ def stage_inputs(root,data):
         if task.get("evidence"):
             path=project_path(root,task["evidence"],existing=False)
             evidence[key]=inventory().fingerprint(path) if path.is_file() else None
+    # Include drafts before task IDs exist. Keep v5 stage hashes when empty.
+    folder=inside(root,"docs/planning/behavior")
+    if folder.exists():
+        behavior={p.stem:policy.behavior(root,p.stem,())[0] for p in folder.iterdir()
+                  if p.suffix==".json" and KEY.fullmatch(p.stem)}
+        if behavior:plan.append(behavior)
     return policy.stage_inputs(data["history"],definitions(root),plan,inventory().scan(root),evidence)
 
 def snapshot(name,batch,inputs=None):
@@ -639,6 +647,25 @@ def decision_scope(decisions,task):
         if item["status"]=="superseded":scope[key]["supersededBy"]=item["supersededBy"]
     return scope
 
+def checked_behavior(root,key,decisions,captured,task=None):
+    task=task or {}
+    spec,issues=policy.behavior(root,key,captured,feature=task.get("feature"),refs=task.get("decisionRefs"))
+    if not spec or task.get("state") in ("done","historical"):
+        return spec,issues
+    # A proposal can precede task IDs. Omitting it from a draft must not clear
+    # a live blocker, and later proposals must not alter earlier sealed work.
+    refs=spec.get("decisionRefs",[])
+    for ref,choice in decisions.items():
+        target=choice.get("behaviorRef")
+        if target==key:
+            if choice["status"] in ("proposed","settled","needs_confirmation"):
+                issues.append("Behavior "+key+" has an open decision: "+ref)
+            elif choice["status"]=="approved" and ref not in refs:
+                issues.append("Behavior "+key+" omits approved decision: "+ref)
+        elif target and (ref in refs or ref in task.get("decisionRefs",[])):
+            issues.append("Decision "+ref+" is scoped to behavior "+target)
+    return spec,issues
+
 def included_inputs(root,t,cards,edges,decisions):
     # A whole-card dependency includes every field. A field dependency keeps
     # shared rules, examples and the relevant edges, plus only the named fields.
@@ -727,13 +754,26 @@ def verify_review(root,t,signature,legacy=False):
             "Expected a nonempty review report "+t["id"])
     policy.validate_report(report,signature,review["revision"],t["id"])
 
-def compile_tasks(root,cards,edges,decisions,data,*,captured=None):
+def compile_tasks(root,cards,edges,decisions,data,*,captured=None,behavior_inputs=None):
     if captured is None:captured,_=coverage(root,data,decisions)
     milestones=catalog(root,"planning/milestones")
     tasks=catalog(root,"planning/tasks")
     require(data.get("_legacy",{}).get("tasks",{}).keys()<=tasks.keys(),"Missing pre-upgrade task")
+    # A previous v5 release could seal work without a behavior file. Retain the
+    # exact old snapshot for replay only. The baseline and seals are verified
+    # independently by replay_reviews (or by the explicit baseline import).
+    old_history=set()
+    for key,t in tasks.items():
+        if t["state"] in ("done","historical") and "behaviorRef" not in t:
+            old_history.add(key)
+    if old_history and "implementationBase" in data:
+        require("behaviorRequired" not in read(inside(root,BASELINE)),
+                "Missing behaviorRef for completed task: "+", ".join(sorted(old_history)))
     scoped={}
+    behavior_exclusions={}
     for ref,choice in decisions.items():
+        if "behaviorRef" in choice and choice["status"] in ("deferred","rejected"):
+            behavior_exclusions.setdefault(choice["behaviorRef"],set()).add(ref)
         for key in choice.get("taskIds",[]):
             require(key in tasks,"Unknown scoped task "+key)
             scoped.setdefault(key,{})[ref]=choice["status"]
@@ -758,15 +798,19 @@ def compile_tasks(root,cards,edges,decisions,data,*,captured=None):
             strings(t[k],key+" "+k,k in ("after","writes"))
         for path in t["writes"]:project_path(root,path,existing=False)
         require(t["route"] in ("standard","independent") and t["state"] in ("planned","working","review","done","historical"),key)
-        require(not {"availability","snapshot","pending","readiness"} & t.keys(),
+        require(not {"availability","snapshot","pending","readiness","behavior"} & t.keys(),
                 "Remove generated task fields: "+key)
         parents=[walk(pid) for pid in t["after"]]
         deps,linked,cases,scope=included_inputs(root,t,cards,edges,decisions)
         pending={k:d["status"] for k,d in scope.items() if d["status"]!="approved"}
         require(scope,"Missing decisionRefs for "+key)
         excluded=t.get("excludedDecisions",{})
-        require(isinstance(excluded,dict) and set(excluded)=={ref for ref,status in scoped.get(key,{}).items()
-                if status in ("deferred","rejected")} and all(valid(note) for note in excluded.values()),
+        required={ref for ref,status in scoped.get(key,{}).items() if status in ("deferred","rejected")}
+        linked_exclusions=behavior_exclusions.get(t.get("behaviorRef"),set())
+        # A later rejection never requires editing an existing seal.
+        if t["state"] not in ("done","historical"):required.update(linked_exclusions)
+        require(isinstance(excluded,dict) and required<=set(excluded)<=required|linked_exclusions
+                and all(valid(note) for note in excluded.values()),
                 "Explain how the task excludes deferred or rejected choices: "+key)
         for ref,status in scoped.get(key,{}).items():
             if status=="approved":require(ref in scope,"Missing scoped decision "+ref+" for "+key)
@@ -782,7 +826,15 @@ def compile_tasks(root,cards,edges,decisions,data,*,captured=None):
         pending.update({k:"unrecorded" for k in scope if k not in captured and k not in pending})
         unresolved=[k+"."+n for k,c in deps.items() for n,f in c.get("fields",{}).items() if f["status"]=="open"]
         relevant={k:v for k,v in t.items() if k not in ("state","reviewed","author","tester","reviewer","evidence","review")}
-        signature=digest([m,relevant,deps,linked,cases,scope,[p["snapshot"] for p in parents]])
+        inputs=[m,relevant,deps,linked,cases,scope,[p["snapshot"] for p in parents]]
+        if key not in old_history:
+            spec,issues=checked_behavior(root,t.get("behaviorRef"),decisions,captured,t)
+            if t["state"] in ("working","review") and issues:
+                raise ValueError("Blocked behavior for "+key+" · "+" | ".join(issues))
+            unresolved.extend(issues)
+            inputs.append(spec)
+            if behavior_inputs is not None:behavior_inputs[key]=spec
+        signature=digest(inputs)
         if t["state"]=="historical":
             require(valid(t.get("reviewed")),"Missing historical snapshot: "+key)
             verify_review(root,t,t["reviewed"],legacy)
@@ -818,6 +870,12 @@ def proof(root,t,order,previous,changes,legacy=False):
     body={"order":order,"previous":previous,"report":report,"changes":changes}
     if not legacy:
         require(integrity_hash(t["review"].get("submission"))==integrity_hash(body),"Submission changed since review: "+t["id"])
+    if "behaviorRef" in t:
+        # Retirement freezes the old situation and outcome. Subsequent
+        # proposals and decision status changes are outside that evidence.
+        spec,_=policy.behavior(root,t["behaviorRef"],())
+        require(spec is not None,"Missing reviewed behavior for "+t["id"])
+        body["behavior"]=integrity_hash(spec)
     body["digest"]=integrity_hash([task_hash(t),body])
     return body
 
@@ -1358,10 +1416,25 @@ def run(root,args):
                     broken.append({"revision":"r"+str(n),"missing":ref})
         print(dump({"historicalLinks":broken}))
         return
+    if args.cmd=="behavior":
+        decisions=decision_index(root,data)
+        captured,_=coverage(root,data,decisions)
+        spec,issues=checked_behavior(root,args.key,decisions,captured)
+        def lookup_task(key):
+            path=inside(root,"docs/planning/tasks/"+identifier(key)+".json")
+            return read(path) if path.is_file() else None
+        issues.extend(policy.task_limits(spec,{k:v.get("taskIds") for k,v in decisions.items()},
+                                         lookup_task,"feature"))
+        if changed_definitions(root,data):issues.append("Unrecorded architecture or development changes")
+        refs=[ref for ref in (spec or {}).get("decisionRefs",[]) if ref in captured]
+        scope=decision_scope(decisions,{"id":args.key,"decisionRefs":refs})
+        print(dump({"behavior":spec,"decisionScope":scope,"ready":not issues,"problems":issues}))
+        require(not issues," | ".join(issues))
+        return
     if args.cmd=="history":return decision_history(root,data,identifier(args.key))
     if args.cmd=="summary":
         topic=identifier(args.key)
-        rows=[{k:d[k] for k in ("id","status","outcome","scope","impact","alternatives","rationale","approval","revision","supersedes")
+        rows=[{k:d[k] for k in ("id","status","outcome","scope","impact","alternatives","rationale","approval","revision","supersedes","behaviorRef")
                if k in d and (k!="approval" or d["status"]=="approved")}
               for d in decision_index(root).values() if d["topic"]==topic and d["status"]!="superseded"]
         require(rows,"Unknown decision topic "+topic)
@@ -1374,14 +1447,15 @@ def run(root,args):
     if args.cmd=="task":
         decisions=decision_index(root)
         cards,edges,_=compile_cards(root,decisions)
-        tasks,plan=compile_tasks(root,cards,edges,decisions,data)
+        behavior_inputs={}
+        tasks,plan=compile_tasks(root,cards,edges,decisions,data,behavior_inputs=behavior_inputs)
         inspect_implementation(root,data,tasks,plan)
         state=plan[args.key]
         print(dump(state))
         require(state["availability"] in ("READY","IN_PROGRESS"),"No active brief")
         require(not changed_definitions(root,data),"Unrecorded architecture or development changes")
         task=tasks[args.key]
-        print(dump({**task,"decisionScope":decision_scope(decisions,task),
+        print(dump({**task,"decisionScope":decision_scope(decisions,task),"behavior":behavior_inputs[args.key],
                     "boundary":"Preserve behavior outside the approved scope. Return new material choices to the lead."}))
         return
     if args.cmd=="check":
@@ -1422,7 +1496,9 @@ def run(root,args):
     else:
         for p,body in changes:persist(p,body)
     if not args.brief:
-        for key,row in plan.items():print(key,row["availability"],row["snapshot"])
+        for key,row in plan.items():
+            print(key,row["availability"],row["snapshot"])
+            for issue in row["open"]:print("  ",issue)
     graph=json.loads(results["docs/generated/graph.json"])
     print("OK",data["game"],"·",len(graph["cards"]),"architecture ·",len(graph["development"]),"development · model",graph["model"])
 
@@ -1450,7 +1526,7 @@ def main():
     size=search.add_mutually_exclusive_group()
     size.add_argument("--limit",type=int,choices=range(1,101),metavar="N",default=10,help="1 to 100 matches (default 10)")
     size.add_argument("--all",action="store_true",help="return all remaining matches")
-    for name in ("task","impact","show","summary","history"):sub.add_parser(name).add_argument("key")
+    for name in ("behavior","task","impact","show","summary","history"):sub.add_parser(name).add_argument("key")
     record=sub.add_parser("record")
     record.add_argument("--keep-open",action="store_true")
     record.add_argument("--rev",type=int,required=True)

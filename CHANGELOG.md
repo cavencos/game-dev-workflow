@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.0 — 2027-01-01
+
+- Use the existing architect to review player behavior before decomposition and implementation. Discuss missing choices one at a time and preserve explicit approvals. Present one playable outcome after independent technical checks.
+- Add a read-only `behavior ID` check, verified decision links, scoped playtests and delegation. Bind the behavior record to task and stage snapshots. Keep missing or unresolved work out of active briefs.
+- Retain v5 history and previously sealed evidence. Update the inventory and review policy together with the local adapter. See [migration and rollback](MIGRATION.md#from-120-to-130).
+
 ## 1.2.0 — 2027-01-01
 
 - Use scoped references and short role assignments. Keep source records, owner authority and independent checks intact.
