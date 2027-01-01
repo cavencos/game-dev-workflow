@@ -12,10 +12,10 @@ import tempfile
 ROLES = {
     "architect": "Discuss one design question, work through an example, record drafts and publish approved card changes. Keep research separate. Maintain development cards, with proposals distinct from verified behavior.",
     "researcher": "Investigate the requested question. Return dated sources, observations, uncertainty and implications. Work read-only. The lead files the note.",
-    "planner": "Break the authorized outcome into testable English briefs. Check scope, dependencies, affected rules and evidence. Link the decisions needed for each task and check scenario files. Close a task only after independent review with all four lists and no outstanding deviations or owner questions. Return the linked task to the architect for a development card update.",
+    "planner": "The lead classifies work by scope, affected systems, changed commitments, cost of reversal and architectural impact. Flag large work in task metadata. Break the authorized outcome into testable English briefs. Check scope, dependencies, affected rules and evidence. Link the decisions needed for each task and check scenario files. Close a task only after independent review with all four lists and no outstanding deviations or owner questions. Return the linked task to the architect for a development card update.",
     "developer": "Implement one ready task inside the permitted files. Run the relevant checks. Report the exact changes, observations, gaps and revision. Report newly discovered decisions before changing the affected behavior. Never approve your own work.",
     "tester": "Derive independent expected behavior from the requirements before examining the implementation. Write only authorized tests and evidence. Report reproduction steps and outcomes.",
-    "reviewer": "Review the diff, changed tests and evidence read-only against the approved baseline. Follow Implementation review in workflow/project.md. Return implemented, additionalDecisions, deviations and ownerQuestions, even when empty, with coverage limits and a verdict. Flag unauthorized behavior even when tests pass. Require independent tests on high-risk work. Never review your own work.",
+    "reviewer": "For a summary review, independently compare the discussion excerpts and task scope with the frozen list. Report the snapshot, source, short finding and all omissions, additions and ambiguities. Missing source material is a gap. Stay read-only and never approve on behalf of the owner. For implementation review, derive the changed files and effects directly from the baseline and submission, including engine settings, scenes, tests and new files. Compare actual behavior and documentation in both directions. Report each observation with evidence and decision IDs or an internal rationale. Follow Implementation review in workflow/project.md. Return implemented, additionalDecisions, deviations and ownerQuestions, even when empty, with coverage limits and a verdict. Flag unauthorized behavior even when tests pass. Require independent tests on high-risk work. Never review your own work.",
 }
 GUIDE = """# Game development workspace
 
@@ -26,13 +26,13 @@ Use the current game files as the source of truth. Speak the owner's language. U
 3. If you are a delegated specialist, follow your assignment and return evidence to the lead. Do not spawn further agents, edit the journal or declare an owner's approval.
 4. See workflow/project.md for the commands, card format and delivery workflow, and workflow/design.md for game design and testing. Save individual answers in the active draft. Discuss one question at a time. Publish only the approved scope. Separate proposals, examples and active rules.
 5. Regenerate the map, graph and technical documents after changes with `python3 -B tools/gameflow.py build` then `python3 -B tools/gameflow.py check`. On Windows substitute `py -3` where available. Keep generated views derived.
-6. Only the lead records each meaningful checkpoint with `tools/gameflow.py record` using the current revision, summary, references and precise next step. If Python is unavailable, keep a dated pending note in workflow/PENDING.md. Reconcile it before the next record. Never require the user to start extra chats or provide role prompts. Do not package a release unless asked.
-7. Use one decision process from research through release. See workflow/project.md, Decision summaries. Discuss one important question at a time. At each meaningful boundary return ONE short list of settled, proposed and deferred choices with consequences for the owner's approval. Honor explicit instructions, delegation and partial answers. A feature does not authorize unspecified behavior. Before implementing or integrating a new decision about experience, architecture, acceptance or scope, preserve current behavior and pause just the dependent work. Continue routine internal work. Never count silence, a demo or a passing review as owner approval.
-8. For implementation questions use the Development section and gameflow.py find/show. Include the four lists from Implementation review in workflow/project.md in one concise task summary. Return defects to the developer. Ask only about outstanding owner choices. Separate actual behavior from owner decisions and drafts. Have the architect update the record after verification. A completed task does not imply milestone acceptance.
+6. Only the lead records each meaningful checkpoint with `tools/gameflow.py record --batch ID` for a response or `record --no-decisions` for progress alone using the current revision, summary, references and precise next step. If Python is unavailable, keep a dated pending note in workflow/PENDING.md. Reconcile it before the next record. Never require the user to start extra chats or provide role prompts. Do not package a release unless asked.
+7. Use one decision process from research through release. See workflow/project.md, Decision summaries. Discuss one important question at a time. Save individually reviewable choices as they arise. Before requesting approval, run `present TOPIC BATCH --scope ordinary|large|stage-close` and preserve its order. By default get an independent game_reviewer completeness check before showing large-task or stage-end summaries. Use --review for one requested check and review-mode all only on explicit request. See Summary review in workflow/project.md. The lead classifies work by scope, affected systems, prior commitments, cost of reversal and architectural impact. Follow the owner’s classification. Use large if uncertain. A pending review cannot grant authority. Record the owner response immediately using `resolve`, then link each approved choice to an architecture or development card. Recover unfinished batches before requesting a new decision. At each meaningful boundary return ONE short list of settled, proposed and deferred choices with consequences for the owner's approval. Honor explicit instructions, delegation and partial answers. A feature does not authorize unspecified behavior. Before implementing or integrating a new decision about experience, architecture, acceptance or scope, preserve current behavior and pause just the dependent work. Continue routine internal work. Never count silence, a demo or a passing review as owner approval.
+8. For implementation questions use the Development section and gameflow.py find/show. Include the four lists from Implementation review in workflow/project.md in one concise task summary. Route a clear defect directly to the developer and repeat the independent check. Ask only about outstanding owner choices. Use the code-to-documentation audit in workflow/project.md for every submitted change, affected systems at stage end, initial adoption and full audits on request. Separate actual behavior from owner decisions and drafts. Have the architect update the record after verification. A completed task does not imply milestone acceptance.
 9. Only the lead handles private designer preferences. See workflow/project.md, Private preferences. Consult relevant confirmed preferences when proposing options. Remember explicit requests immediately. Review other candidates together after the task. Never treat a preference as authorization or copy the private record to project outputs.
 """
 STAMP = "<!-- game-dev generated -->"
-MARK = "game-dev/v4"
+MARK = "game-dev/v5"
 KEY = re.compile(r"[A-Za-z][A-Za-z0-9_-]*")
 def require(value, message):
     if not value:
@@ -94,6 +94,8 @@ def init(root,title):
         "date":str(date.today()),"stage":"concept","role":"architect","summary":"Workspace initialized.",
         "next":"Use the owner's brief to identify the core player action and the smallest playable test. Ask only for a missing decision.",
         "refs":[]}]})
+    for folder in ("architecture","development","decisions","topics","research","planning/milestones","planning/tasks"):
+        outputs["docs/"+folder+"/.gitkeep"]=""
     root.mkdir(parents=True,exist_ok=True)
     # Never merge into another workflow. Existing engine files may coexist.
     for rel in ("AGENTS.md","AGENTS.override.md","PROJECT_STATE.md","Start.html","workflow","docs",
@@ -203,7 +205,7 @@ def project_path(root,rel,existing=True):
         require(path.is_file(),f"Missing file {rel}")
     return path
 
-def decision_index(root):
+def decision_index(root,data=None):
     """Derive validity per decision so editing one item cannot invalidate its neighbors."""
     result={}
     for key,d in catalog(root,"decisions").items():
@@ -215,8 +217,225 @@ def decision_index(root):
         revision=digest({k:v for k,v in d.items() if k not in ("approval","reviewed","status")})
         if status=="approved" and (not valid(d.get("approval")) or d.get("reviewed")!=revision):
             status="needs_confirmation"
+        require("supersededBy" not in d,"supersededBy is derived: "+key)
         result[key]={**d,"status":status,"revision":revision}
+    # A proposal, even with an answer awaiting capture, cannot retire an active rule.
+    if data is None:data=read(inside(root,"workflow/progress.json"))
+    order={}
+    for n,event in enumerate(data["history"]):
+        if "batch" in event:
+            batch=data["reviews"][event["batch"]]
+            for key in batch.get("answer",{}).get("approved",[]):
+                require(key not in order,"Duplicate decision in journal: "+key)
+                order[key]=n
+    for key,d in result.items():
+        if "supersedes" not in d:continue
+        parent=identifier(d["supersedes"])
+        require(parent in result and parent in order and parent!=key,
+                "Expected a recorded predecessor for "+key)
+        require(valid(d.get("rationale")),"Explain why the decision changed: "+key)
+        if key not in order:continue
+        require(order[parent]<order[key],"Replacement must follow its predecessor: "+key)
+        previous=result[parent]
+        require("supersededBy" not in previous,"Competing replacements for "+parent)
+        previous["supersededBy"]=key
+    for row in result.values():
+        if "supersededBy" in row and row["status"]=="approved":row["status"]="superseded"
     return result
+
+def decision_history(root,data,key):
+    decisions=decision_index(root,data)
+    require(key in decisions,"Unknown decision "+key)
+    while "supersedes" in decisions[key]:
+        key=decisions[key]["supersedes"]
+    chain=[]
+    while key:
+        row=decisions[key]
+        chain.append({k:row[k] for k in ("id","outcome","scope","rationale","status","supersedes",
+                                          "supersededBy","approval","revision") if k in row})
+        key=row.get("supersededBy")
+    print(dump({"history":chain}))
+
+def review_required(batch):
+    require(batch["scope"] in ("ordinary","large","stage-close") and
+            batch["mode"] in ("selective","all") and type(batch["requested"]) is bool,
+            "Invalid summary review settings")
+    return batch["scope"]!="ordinary" or batch["mode"]=="all" or batch["requested"]
+
+def snapshot(name,batch):
+    return digest([name]+[batch[k] for k in ("topic","items","scope","mode","requested","author")])
+
+def verify_summary(name,batch):
+    if not review_required(batch):return
+    reports=batch.get("reports",[])
+    require(reports,"Independent summary review required: "+name)
+    report=reports[-1]
+    require(report["snapshot"]==snapshot(name,batch),"Review snapshot mismatch: "+name)
+    require(valid(report["source"]) and valid(report["note"]) and valid(report["reviewer"]) and
+            batch["author"].strip().casefold()!=report["reviewer"].strip().casefold(),
+            "Independent reviewer and discussion source required: "+name)
+    require(all(r["gaps"]==[] for r in reports),"Resolve summary gaps before approval: "+name)
+
+def open_choices(root,topic):
+    choices=[d for d in decision_index(root).values()
+             if d["topic"]==topic and d["status"] in ("proposed","settled")]
+    return choices,[{"id":d["id"],"revision":d["revision"]} for d in choices]
+
+def present(root,data,args):
+    """Prepare a draft. The lead shows it to the owner only after required review."""
+    topic=identifier(args.topic)
+    name=identifier(args.batch)
+    reviews=data.setdefault("reviews",{})
+    require(name not in reviews,"Use a new batch ID")
+    choices,items=open_choices(root,topic)
+    scope=args.scope
+    if scope=="ordinary":
+        ids={item["id"] for item in items}
+        if any(t.get("size")=="large" and ids.intersection(t.get("decisionRefs",[]))
+               for t in catalog(root,"planning/tasks").values()):
+            scope="large"
+    require(choices or (args.empty and scope!="ordinary"),"No open choices for "+topic)
+    require(not (args.empty and choices),"Open choices exist: "+topic)
+    require(valid(args.author),"Identify the summary author")
+    batch={"topic":topic,"items":items,"scope":scope,"author":args.author,
+           "mode":data.get("reviewMode","selective"),"requested":args.review}
+    opened=[k for k,r in reviews.items() if r["topic"]==topic and "answer" not in r
+            and "replacedBy" not in r and not any(h.get("batch")==k for h in data["history"])]
+    if opened or args.replaces:
+        require(opened==[args.replaces],"Resume or explicitly replace the open batch: "+str(opened))
+        prior=reviews[args.replaces]
+        if review_required(prior):batch["requested"]=True
+        prior["replacedBy"]=name
+    reviews[name]=batch
+    persist(inside(root,"workflow/progress.json"),dump(data))
+    print(dump({"batch":name,"items":choices,"snapshot":snapshot(name,batch),
+                "scope":scope,"reviewRequired":review_required(batch)}))
+
+def review_summary(root,data,args):
+    """The lead transcribes the independent reviewer's actual report."""
+    name=identifier(args.batch)
+    batch=data["reviews"][name]
+    require("answer" not in batch and "replacedBy" not in batch and
+            not any(h.get("batch")==name for h in data["history"]),"Batch is closed")
+    require(review_required(batch),"Request review when preparing the batch")
+    require(args.snapshot==snapshot(name,batch),"Review snapshot mismatch: "+name)
+    require(open_choices(root,batch["topic"])[1]==batch["items"],"Choices changed. Prepare a new batch.")
+    require(not any(r["gaps"] for r in batch.get("reports",[])),
+            "A review found gaps. Prepare a replacement batch with --replaces "+name)
+    require(valid(args.reviewer) and args.reviewer.strip().casefold()!=batch["author"].strip().casefold(),
+            "The author cannot review their own summary")
+    require(valid(args.source) and valid(args.note),"Identify the discussion source and review result")
+    gaps=strings(args.gap,"review gaps")
+    batch.setdefault("reports",[]).append({"snapshot":args.snapshot,"reviewer":args.reviewer,
+        "source":args.source,"note":args.note,"gaps":gaps})
+    persist(inside(root,"workflow/progress.json"),dump(data))
+    print("Blocked by summary gaps" if gaps else "Summary checked. No owner approval granted.")
+
+def resolve(root,data,args):
+    """Persist the response first. Replay after interruption without a second vote."""
+    name=identifier(args.batch)
+    review=data["reviews"][name]
+    require("replacedBy" not in review,"Use the replacement batch")
+    verify_summary(name,review)
+    if "answer" not in review:
+        require(open_choices(root,review["topic"])[1]==review["items"],"Choices changed since presentation")
+    recorded={h.get("batch") for h in data["history"]}
+    for other,r in data["reviews"].items():
+        if other!=name and other not in recorded and "answer" in r:
+            raise ValueError("Record the saved response first: "+other)
+    answer=review.get("answer")
+    if args.authority is not None or args.approve or args.defer or args.reject:
+        require(valid(args.authority),"Identify the owner's instruction or delegation")
+        keys=strings(args.approve+args.defer+args.reject,"response",empty=False)
+        require(set(keys)<={i["id"] for i in review["items"]},"Unknown item in response")
+        proposed={"authority":args.authority,"approved":args.approve,
+                  "deferred":args.defer,"rejected":args.reject}
+        require(answer is None or answer==proposed,"Response already stored. Use a new batch.")
+        answer=proposed
+    require(answer is not None,"No saved response")
+    require(not any(h.get("batch")==name for h in data["history"]),"Already recorded")
+    edits=[]
+    source=catalog(root,"decisions")
+    current=decision_index(root)
+    replacing=set()
+    for key in answer["approved"]:
+        if "supersedes" in current[key]:
+            parent=current[key]["supersedes"]
+            require(current[parent]["status"]=="approved" and parent not in replacing,
+                    "Expected one replacement per current decision: "+parent)
+            replacing.add(parent)
+    for item in review["items"]:
+        key=item["id"]
+        state=next((s for s in ("approved","deferred","rejected") if key in answer[s]),None)
+        if not state:continue
+        d=source[key]
+        require(current[key]["revision"]==item["revision"],"Choice changed since presentation: "+key)
+        if d.get("status","proposed") not in ("proposed","settled"):
+            require("answer" in review and d["status"]==state,"Choice already resolved: "+key)
+        d["status"]=state
+        if state=="approved":
+            d.update(reviewed=item["revision"],approval="reviews/"+name)
+        edits.append((inside(root,"docs/decisions/"+key+".json"),dump(d)))
+    review["answer"]=answer
+    persist(inside(root,"workflow/progress.json"),dump(data))
+    for path,body in edits:persist(path,body)
+    print(dump(answer))
+
+def coverage(root,data,decisions):
+    """Only recorded, current choices with an approved destination authorize work."""
+    targets={}
+    for section in ("architecture","development"):
+        for key,c in catalog(root,section).items():
+            if section=="development" and c.get("status") not in ("APPROVED","IMPLEMENTED"):continue
+            for ref in [c.get("decision")]+strings(c.get("decisionRefs",[]),key+" decisionRefs"):
+                targets.setdefault(ref,[]).append((section,key,c))
+    captured=set()
+    errors={}
+    recorded=set()
+    for rev,event in enumerate(data["history"][1:],1):
+        batch=event.get("batch")
+        if not batch:
+            require(event.get("noDecisions") is True,"Missing decision disposition at r"+str(rev))
+            continue
+        require(batch not in recorded and "noDecisions" not in event,"Invalid checkpoint "+batch)
+        recorded.add(batch)
+        review=data["reviews"][batch]
+        require("replacedBy" not in review,"Superseded batch "+batch)
+        verify_summary(batch,review)
+        if not review["items"]:
+            require(review["scope"]!="ordinary" and "answer" not in review,"Invalid empty batch")
+            continue
+        reply=review["answer"]
+        require(valid(reply["authority"]),"Missing approval source in "+batch)
+        choices={i["id"]:i["revision"] for i in review["items"]}
+        keys=strings(reply["approved"]+reply["deferred"]+reply["rejected"],batch,empty=False)
+        require(set(keys)<=set(choices),"Unknown response in "+batch)
+        for key in reply["approved"]:
+            d=decisions.get(key,{})
+            if d.get("status") not in ("approved","superseded") or d.get("revision")!=choices[key] or d.get("approval")!="reviews/"+batch:
+                errors[key]="Missing or changed approved decision"
+            elif d["status"]=="superseded":
+                continue
+            elif not any(section=="architecture" or rev in c.get("decisions",[]) for section,_,c in targets.get(key,[])):
+                errors[key]="Missing linked architecture or development card"
+            else:captured.add(key)
+    for name,r in data.get("reviews",{}).items():
+        if "answer" in r and name not in recorded:errors["batch/"+name]="Response awaits recording"
+    for key,d in decisions.items():
+        if d["status"]=="approved" and key not in captured:errors.setdefault(key,"Unrecorded approval")
+        if d["status"]=="needs_confirmation":errors.setdefault(key,"Changed decision needs confirmation")
+    for key,links in targets.items():
+        if decisions.get(key,{}).get("status")=="superseded":
+            if any(section=="architecture" or c.get("decision")!=key for section,_,c in links):
+                errors[key]="Update obsolete card reference"
+            continue
+        if key not in captured:errors.setdefault(key,"Card references an unrecorded choice")
+    return captured,errors
+
+def check_coverage(root,data):
+    captured,errors=coverage(root,data,decision_index(root,data))
+    require(not errors," | ".join(reason+" · "+str(k) for k,reason in errors.items()))
+    return captured
 
 def decision_scope(decisions,task):
     scope={}
@@ -225,6 +444,7 @@ def decision_scope(decisions,task):
         item=decisions[key]
         scope[key]={k:item[k] for k in ("status","outcome","scope","revision")}
         if item["status"]=="approved":scope[key]["approval"]=item["approval"]
+        if item["status"]=="superseded":scope[key]["supersededBy"]=item["supersededBy"]
     return scope
 
 def included_inputs(root,t,cards,edges,decisions):
@@ -260,6 +480,27 @@ def included_inputs(root,t,cards,edges,decisions):
         cases[rel]=read(p) if p.suffix.lower()==".json" else p.read_text(encoding="utf-8-sig")
     return deps,linked,cases,decision_scope(decisions,t)
 
+def verify_comparison(root,t,review):
+    """Check declared review coverage. The independent reviewer inspects the actual delta."""
+    comparison=review.get("comparison")
+    require(isinstance(comparison,dict) and valid(comparison.get("base"))
+            and comparison["base"]!=review["revision"],"Identify the comparison baseline for "+t["id"])
+    files=set(strings(comparison.get("files"),"comparison.files",empty=False))
+    require(files<=set(t["writes"]),"Review found changes beyond the task scope: "+t["id"])
+    for path in files:project_path(root,path,existing=False)
+    seen=set()
+    observations=comparison.get("observations")
+    require(isinstance(observations,list) and observations,"Missing change observations for "+t["id"])
+    for obs in observations:
+        require(isinstance(obs,dict) and valid(obs.get("check")) and valid(obs.get("effect")),
+                "Document each effect and check for "+t["id"])
+        seen.update(strings(obs.get("files"),"observation.files",empty=False))
+        decisions=strings(obs.get("decisionRefs",[]),"observation.decisionRefs")
+        internal=valid(obs.get("internalReason"))
+        require((bool(decisions)!=internal) and set(decisions)<=set(t["decisionRefs"]),
+                "Link behavior to approved decisions or explain a routine internal change: "+t["id"])
+    require(seen==files,"Unreviewed or unlisted files for "+t["id"]+": "+", ".join(sorted(files^seen)))
+
 def verify_review(root,t,signature):
     people=[t["author"],t["reviewer"]]
     if t["route"]=="independent":people.append(t["tester"])
@@ -275,8 +516,11 @@ def verify_review(root,t,signature):
     for field in ("implemented","additionalDecisions","deviations","ownerQuestions"):
         strings(review.get(field),t["id"]+" review."+field,empty=not (accepted and field=="implemented"))
     if accepted:
+        require(set(review["additionalDecisions"])<=set(t["decisionRefs"]),
+                "Review found an unlinked decision in "+t["id"])
         require(not review["deviations"] and not review["ownerQuestions"],
                 "Resolve deviations and owner questions before acceptance: "+t["id"])
+        if t["writes"]:verify_comparison(root,t,review)
     strings(review.get("limits"),t["id"]+" review limits")
     report=project_path(root,t["evidence"])
     require(report.suffix.lower() in (".md",".txt",".json") and report.stat().st_size>0,
@@ -285,7 +529,8 @@ def verify_review(root,t,signature):
     require(signature in body and review["revision"] in body,
             "Review evidence must identify the task snapshot and code revision: "+t["id"])
 
-def compile_tasks(root,cards,edges,decisions):
+def compile_tasks(root,cards,edges,decisions,data):
+    captured,_=coverage(root,data,decisions)
     milestones=catalog(root,"planning/milestones")
     tasks=catalog(root,"planning/tasks")
     seen=set()
@@ -305,6 +550,11 @@ def compile_tasks(root,cards,edges,decisions):
         parents=[walk(pid) for pid in t["after"]]
         deps,linked,cases,scope=included_inputs(root,t,cards,edges,decisions)
         pending={k:d["status"] for k,d in scope.items() if d["status"]!="approved"}
+        require(scope,"Missing decisionRefs for "+key)
+        for card in deps.values():
+            for ref in [card["decision"]]+card.get("decisionRefs",[]):
+                if ref not in captured:pending[ref]="unrecorded"
+        pending.update({k:"unrecorded" for k in scope if k not in captured and k not in pending})
         unresolved=[k+"."+n for k,c in deps.items() for n,f in c.get("fields",{}).items() if f["status"]=="open"]
         relevant={k:v for k,v in t.items() if k not in ("state","reviewed","author","tester","reviewer","evidence","review")}
         signature=digest([m,relevant,deps,linked,cases,scope,[p["snapshot"] for p in parents]])
@@ -324,7 +574,8 @@ def compile_tasks(root,cards,edges,decisions):
     return tasks,out
 
 def handoff(data):
-    require(data["format"]==MARK and data["history"],"Unknown journal")
+    require(data["format"]==MARK and data["history"],
+            "Unsupported journal. Keep the existing tools and follow MIGRATION.md in the workflow checkout.")
     row=data["history"][-1]
     require(row["role"] in ROLES and valid(row["next"]) and valid(row["summary"]),"Invalid checkpoint")
     refs="".join(f"- [{p}](<{p}>)\n" for p in row["refs"])
@@ -343,7 +594,7 @@ def development(root,data,cards,tasks,plan,decisions):
         require(status in ("DRAFT","APPROVED","IMPLEMENTED"),"Unknown status "+node)
         require(translated(c.get("name")) and translated(c.get("description")),"Missing bilingual text "+node)
         allowed={"id","name","description","status","refs","decisions","decision","tasks","files",
-                 "tags","limits","supersedes"}
+                 "tags","limits","supersedes","decisionRefs"}
         require(set(c)<=allowed,"Unsupported development fields in "+node+": "+str(sorted(set(c)-allowed)))
         refs=strings(c.get("refs",[]),node+" refs")
         links=strings(c.get("tasks",[]),node+" tasks")
@@ -359,10 +610,10 @@ def development(root,data,cards,tasks,plan,decisions):
             require(links and files,"Implementation requires tasks and source files: "+node)
         resolution={}
         if status=="DRAFT":
-            require(not links and not c.get("decision"),"Draft cannot authorize work or link a task: "+node)
+            require(not links and not c.get("decision") and not c.get("decisionRefs"),"Draft cannot authorize work or link a task: "+node)
         else:
             resolution=decisions.get(identifier(c.get("decision")),{})
-            require(resolution.get("status")=="approved" and revs,
+            require(resolution.get("status") in ("approved","superseded") and revs,
                     "Expected approved decision and journal revision for "+node)
         if status=="IMPLEMENTED":
             require(any(c["decision"] in tasks[t].get("decisionRefs",[]) for t in links),
@@ -380,6 +631,8 @@ def development(root,data,cards,tasks,plan,decisions):
                 require(any(p["availability"] in ("OPEN_INPUT","NEEDS_REVISION","BLOCKED","UNAUTHORIZED","AWAITING_DECISION")
                             for p in proof),"Unfinished implementation: "+node)
                 status="NEEDS_REVISION"
+        if resolution.get("status")=="superseded":
+            status="NEEDS_REVISION" if c["status"]=="IMPLEMENTED" else "SUPERSEDED"
         for ref in refs:
             dest,sep,field=ref.partition(".")
             if dest.startswith("dev:"):
@@ -416,9 +669,9 @@ def development(root,data,cards,tasks,plan,decisions):
     return records,nav
 
 def compile_all(root,data):
-    decisions=decision_index(root)
+    decisions=decision_index(root,data)
     cards,edges,writers=compile_cards(root,decisions)
-    tasks,plan=compile_tasks(root,cards,edges,decisions)
+    tasks,plan=compile_tasks(root,cards,edges,decisions,data)
     model=digest([cards,edges,writers])
     dev,nav=development(root,data,cards,tasks,plan,decisions)
     graph={"format":MARK,"game":data["game"],"model":model,"cards":cards,
@@ -483,8 +736,26 @@ def run(root,args):
         require(view.read_text(encoding="utf-8")==previous,"State differs. Inspect the journal and view before rebuilding.")
     for ref in (data["history"][-1]["refs"] if args.cmd!="audit" else []):
         require(inside(root,ref).is_file(),"Missing handoff input "+ref)
+    if args.cmd=="review-mode":
+        data["reviewMode"]=args.mode
+        persist(journal,dump(data))
+        print("Future summary reviews:",args.mode)
+        return
+    if args.cmd=="review-summary":return review_summary(root,data,args)
+    if args.cmd=="present":return present(root,data,args)
+    if args.cmd=="resolve":return resolve(root,data,args)
     if args.cmd=="status":
         print(previous)
+        print("Summary review mode:",data.get("reviewMode","selective"))
+        current=decision_index(root)
+        for name,r in data.get("reviews",{}).items():
+            if "replacedBy" not in r and not any(row.get("batch")==name for row in data["history"]):
+                print("Unfinished batch",name,snapshot(name,r),dump(r))
+                if review_required(r) and not r.get("reports"):print("Independent summary review pending")
+        drafts=[key for key,d in current.items() if d["status"] in ("proposed","settled")]
+        if drafts:print("Unresolved choices:",", ".join(drafts))
+        _,errors=coverage(root,data,decision_index(root))
+        if errors:print("Incomplete capture",dump(errors))
         if (root/"workflow/PENDING.md").exists():print("Read workflow/PENDING.md before proceeding.")
         return
     if args.cmd=="record":
@@ -493,10 +764,36 @@ def run(root,args):
             require(inside(root,path).is_file(),"Missing project reference "+path)
         data["history"].append({"date":str(date.today()),"role":args.role,"stage":args.stage,
                                 "summary":args.summary,"next":args.next,"refs":args.ref})
+        row=data["history"][-1]
+        if args.batch:
+            name=identifier(args.batch)
+            batch=data["reviews"][name]
+            verify_summary(name,batch)
+            reply=batch.get("answer")
+            if not batch["items"]:
+                require(not open_choices(root,batch["topic"])[1],"Open choices exist. Prepare a new batch.")
+                reply={"approved":[]}
+            require(reply,"Save the response first")
+            # Closing an interrupted response must account for negative answers as well.
+            # Later batches can reconsider these choices without rewriting this receipt.
+            current=decision_index(root,data)
+            frozen={item["id"]:item["revision"] for item in batch["items"]}
+            for state in ("approved","deferred","rejected"):
+                for key in reply.get(state,[]):
+                    actual=current.get(key,{})
+                    require(actual.get("revision")==frozen[key],"Changed response item: "+key)
+                    require(actual.get("status")==state,"Replay resolve "+name+" before closing: "+key)
+            row["batch"]=name
+            row["refs"]=list(dict.fromkeys(args.ref+["docs/decisions/"+k+".json" for k in reply["approved"]]))
+        else:
+            row["noDecisions"]=True
+        check_coverage(root,data)
+        compile_all(root,data)
         new=handoff(data)
         persist(journal,dump(data))
         persist(view,new)
         print(new)
+        if args.batch:print("Approved items recorded:",len(reply["approved"]))
         return
     if args.cmd in ("find","show","impact"):
         return lookup(root,data,args)
@@ -508,11 +805,12 @@ def run(root,args):
                     broken.append({"revision":"r"+str(n),"missing":ref})
         print(dump({"historicalLinks":broken}))
         return
+    if args.cmd=="history":return decision_history(root,data,identifier(args.key))
     if args.cmd=="summary":
         topic=identifier(args.key)
-        rows=[{k:d[k] for k in ("id","status","outcome","scope","impact","alternatives","rationale","approval","revision")
+        rows=[{k:d[k] for k in ("id","status","outcome","scope","impact","alternatives","rationale","approval","revision","supersedes")
                if k in d and (k!="approval" or d["status"]=="approved")}
-              for d in decision_index(root).values() if d["topic"]==topic]
+              for d in decision_index(root).values() if d["topic"]==topic and d["status"]!="superseded"]
         require(rows,"Unknown decision topic "+topic)
         by_id={row["id"]:row for row in rows}
         for key,t in catalog(root,"planning/tasks").items():
@@ -523,7 +821,7 @@ def run(root,args):
     if args.cmd=="task":
         decisions=decision_index(root)
         cards,edges,_=compile_cards(root,decisions)
-        tasks,plan=compile_tasks(root,cards,edges,decisions)
+        tasks,plan=compile_tasks(root,cards,edges,decisions,data)
         state=plan[args.key]
         print(dump(state))
         require(state["availability"] in ("READY","IN_PROGRESS"),"No active brief")
@@ -531,6 +829,11 @@ def run(root,args):
         print(dump({**task,"decisionScope":decision_scope(decisions,task),
                     "boundary":"Preserve behavior outside the approved scope. Return new material choices to the lead."}))
         return
+    if args.cmd=="check":
+        captured=check_coverage(root,data)
+        recorded={h.get("batch") for h in data["history"]}
+        open_batches=[name for name,r in data.get("reviews",{}).items() if name not in recorded and "replacedBy" not in r]
+        print("Recorded approvals:",len(captured),"| Open batches:",", ".join(open_batches) or "none")
     results=render(root,data)
     changes=[]
     for rel,body in results.items():
@@ -561,18 +864,39 @@ def main():
     search=sub.add_parser("find")
     search.add_argument("key")
     search.add_argument("--limit",type=int,choices=range(1,101),default=10)
-    for name in ("task","impact","show","summary"):sub.add_parser(name).add_argument("key")
+    for name in ("task","impact","show","summary","history"):sub.add_parser(name).add_argument("key")
     record=sub.add_parser("record")
     record.add_argument("--rev",type=int,required=True)
     record.add_argument("--role",choices=sorted(ROLES),required=True)
     for name in ("stage","summary","next"):record.add_argument("--"+name,required=True)
     record.add_argument("--ref",action="append",default=[])
+    mode=record.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--batch")
+    mode.add_argument("--no-decisions",action="store_true")
+    show=sub.add_parser("present")
+    show.add_argument("topic")
+    show.add_argument("batch")
+    show.add_argument("--scope",choices=("ordinary","large","stage-close"),required=True)
+    show.add_argument("--author",default="lead")
+    show.add_argument("--empty",action="store_true")
+    show.add_argument("--review",action="store_true")
+    show.add_argument("--replaces")
+    sub.add_parser("review-mode").add_argument("mode",choices=("selective","all"))
+    report=sub.add_parser("review-summary")
+    report.add_argument("batch")
+    for option in ("snapshot","reviewer","source","note"):
+        report.add_argument("--"+option,required=True)
+    report.add_argument("--gap",action="append",default=[])
+    reply=sub.add_parser("resolve")
+    reply.add_argument("batch")
+    reply.add_argument("--authority")
+    for choice in ("approve","defer","reject"):reply.add_argument("--"+choice,action="append",default=[])
     args=ap.parse_args()
     root=args.root.expanduser().resolve()
     if args.cmd=="init":
         require(root!=Path(__file__).resolve().parents[1],"Supply an explicit project --root")
         return init(root,args.title)
-    if args.cmd in ("record","build"):
+    if args.cmd in ("record","build","present","resolve","review-mode","review-summary"):
         lock=inside(root,"workflow/.lead.lock")
         with lock.open("x") as f:f.write(str(os.getpid()))
         try:run(root,args)

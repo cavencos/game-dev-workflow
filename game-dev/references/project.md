@@ -1,6 +1,6 @@
 # Project setup and work cycle
 
-[Select one workflow](#select-one-workflow) · [Optional new workspace](#optional-new-workspace) · [Decision summaries](#decision-summaries) · [Private preferences](#private-preferences) · [Default records for new projects](#default-records-for-new-projects) · [Development records](#development-records) · [Default planning and review](#default-planning-and-review) · [Implementation review](#implementation-review)
+[Select one workflow](#select-one-workflow) · [Optional new workspace](#optional-new-workspace) · [Decision summaries](#decision-summaries) · [Summary review](#summary-review) · [Private preferences](#private-preferences) · [Default records for new projects](#default-records-for-new-projects) · [Development records](#development-records) · [Default planning and review](#default-planning-and-review) · [Implementation review](#implementation-review)
 
 ## Select one workflow
 
@@ -27,11 +27,20 @@ For the generated workspace only, run the following from the project root. Prefi
 | `show KEY` | Read one architecture card, field or dev:ID with status and evidence |
 | `audit` | List journal references to missing files without changing history. Reconcile against archives before making claims |
 | `impact ID` or `impact ID.field` | Inspect one definition, nearby edges, directly referencing tasks and dependents. Also review linked systems for indirect effects |
+| `history DECISION_ID` | Read a decision chain and the reasons for replacements on demand. |
 | `summary TOPIC` | Read one decision batch with item IDs, scope, impact, status, directly linked tasks and current revisions. This command never approves anything. |
 | `task TASK_ID` | Obtain an eligible English handoff. Other states show the blocker |
-| `record --rev N --stage design --role architect --summary "…" --next "…" --ref docs/topics/TOPIC.json` | Save a lead checkpoint. Replace placeholders, repeat `--ref` for each related file, and use the exact pending question or action. Role values omit the `game_` prefix |
+| `present TOPIC BATCH --scope ordinary` | Freeze choices before asking. Select the actual scope and follow Summary review. |
+| `review-summary BATCH --snapshot HASH --reviewer ID --source "…" --note "…"` | Record a real independent check. Include all gaps. |
+| `review-mode all` or `review-mode selective` | Change the persistent policy on explicit request. |
+| `resolve BATCH --approve A --defer B --authority "…"` | Save the real authority and selected item IDs. Repeat flags as needed. Use `--reject ID` for explicit rejections. |
+| `record --batch BATCH --rev N --stage design --role architect --summary "…" --next "…" --ref docs/topics/TOPIC.json` | Save a lead checkpoint. Replace placeholders, repeat `--ref` for each related file, and use the exact pending question or action. Role values omit the `game_` prefix |
 
 Prefer relative paths with forward slashes inside records. Never overwrite another writer's work. On stale revision, reread the current checkpoint, compare edits and reconcile. After a crash check for an active writer before clearing an abandoned `workflow/.lead.lock`. If the generated checkpoint diverges, preserve independent notes and compare them to `workflow/progress.json` before rebuilding. Without Python, save a dated `workflow/PENDING.md` if writable. Integrate and archive it on the next successful checkpoint. Do not rely on chat history across machines.
+
+## Effort and context
+
+Inherit the user's model and reasoning settings by default. When supported and allowed by the user, use medium effort for a bounded lookup, mechanical edit or repeatable test. Retain high effort for architectural decisions, ambiguous implementation work, independent risk reviews and migrations. Let scope and uncertainty guide the choice. Never change global settings or assume an effort level is supported. Give each specialist the minimum relevant source material and reuse verified results.
 
 ## Decision summaries
 
@@ -44,10 +53,30 @@ Apply this process to research, design, planning, prototypes, engineering, verif
 {"id":"RetryTrial","topic":"RoundEnd","status":"proposed","outcome":"Offer a retry after failure","scope":"One playtest build only","impact":"The player can retry without returning to the menu","rationale":"Test time to restart","alternatives":["Keep the current flow"]}
 ```
 
-3. At a natural boundary run `summary TOPIC` and give **one numbered summary** in the owner's language. Separate approved items, choices to confirm with consequences and deferred or rejected items. Identify the affected tasks, what can continue and the concrete next step. Keep internal IDs and hashes out of normal conversation unless useful. Ask for the outstanding set once. A direct, unambiguous instruction or explicit delegation counts within its exact scope. Record the actual authority. Never ask again for an already authorized decision. Silence, a general feature request and unrelated replies give no authority over missing details.
-4. For each confirmed item only, set `status` to `approved`, `approval` to a concise reference to the real instruction or delegation and `reviewed` to the exact `revision` of that item in the summary presented. Rerun the summary. If details changed since presentation, show the delta and seek a new answer. Never refresh a stale approval mechanically. Editing decision content invalidates its approval. Keep accepted records immutable in practice. For a replacement create another ID, link the prior decision and keep the last verified version until replacement. A revision detects edits. Only the lead can verify actual consent. Save the pending scope, IDs and next action in the checkpoint.
+3. At a natural boundary inspect `summary TOPIC`, then prepare the batch and follow [Summary review](#summary-review) before giving **one numbered summary** in the owner's language. Separate approved items, choices to confirm with consequences and deferred or rejected items. Identify the affected tasks, what can continue and the concrete next step. Keep internal IDs and hashes out of normal conversation unless useful. Ask for the outstanding set once. A direct, unambiguous instruction or explicit delegation counts within its exact scope. Record the actual authority. Never ask again for an already authorized decision. Silence, a general feature request and unrelated replies give no authority over missing details.
+4. Present the frozen choices in order. Never infer approval of a missing item. Run `resolve` with exactly the selected IDs and a concise reference to actual authority, including for direct instructions. A short reply applies only to the actual question or unambiguous set. Leave unanswered items open. Do not copy private conversations into the journal. Recover an interrupted write using `status` then `resolve BATCH` without flags. Do not edit the recorded response. Use a new batch for changed proposals and a new ID with a predecessor link for replacements. Keep earlier decisions and their links intact.
+
+   Before `record --batch BATCH`, link each accepted ID via `decision` or supplementary `decisionRefs` on at least one approved architecture or development card. Several IDs may share one card. Keep process, release and planning commitments in scoped development cards where appropriate. A development card must include the upcoming revision N+1 under `decisions`. The tool validates the prospective checkpoint before saving. Finish one response before recording the next one. Use `record --no-decisions` only for a progress note that authorizes nothing. Rebuild and check after recording. Report the verified count and pending IDs. Distinguish local writes, commits and verified remote synchronization. No tool can certify the contents of an unrecorded conversation or determine whether the owner genuinely agreed.
 5. The planner records required decisions under `decisionRefs` on the affected task as soon as a dependency is discovered. A missing approval blocks that task and its dependents. Separate independent work. Leave optional ideas unlinked and excluded. For a rejected or deferred requirement revise or split the brief within approved scope. Never silently remove a required dependency. Keep the existing behavior while a decision is open. An authorized experiment has a defined limit and needs a new decision for production. Before merge compare the actual change and test expectations with the approved scope again.
 6. No owner decision is needed for routine implementation choices within the agreed contract, such as a private rename or equivalent optimization. Escalate a new player experience, scope, architectural commitment, compatibility, acceptance criterion or distribution change **before** the dependent action. Do not hold other tasks. On completion report actual results, unresolved items and the next step. On migrations verify one representative feature and obtain approval for the transfer of authority before expanding.
+
+### Decision history
+
+To change an approved rule, create a fresh decision ID. Set `supersedes` to the prior decision ID and give the reason in `rationale`. Keep the prior file and its original approval intact. Replace an entire choice only when the old scope is retired. A proposal or deferral leaves the current rule active. During capture update the relevant cards, replacing obsolete references, and reassess dependent tasks. The journal order determines which replacement took effect. Keep earlier verified implementations as evidence. A new approved rule alone cannot prove that the implementation changed.
+
+The default topic summary excludes superseded decisions. Use `history DECISION_ID` only when context on earlier decisions is needed. A decision predecessor ID is distinct from a development card's `dev:ID` predecessor.
+
+## Summary review
+
+The lead determines the scope from the extent of change, affected systems, prior commitments, cost of reversal and architectural implications. Classify uncertain work as large and respect the owner’s explicit classification. Default to selective review. A large task or the end of a stage requires an independent completeness check before asking the owner. For an ordinary choice use the local checks. If a planning task is classified as large, store `"size": "large"` on the task. Linking its decision IDs promotes an ordinary summary to large automatically. The lead must identify large work when planning data is absent. Mark a stage ending explicitly. A stage name in a progress note cannot certify completion.
+
+- For one requested check use `--review`. For an explicit request covering every future approval, set `review-mode all` until the owner requests `review-mode selective`. The current setting appears in `status`. A mode change affects future batches. To upgrade an open ordinary batch use a fresh ID with `--review --replaces OLD`.
+- Use `present TOPIC BATCH --scope ordinary`, `--scope large` or `--scope stage-close`. Identify the actual author with `--author ID` if different from the lead. When `reviewRequired` is true, give a separate read-only reviewer the frozen items, snapshot, relevant owner messages, corrections and task scope. Include the applicable agreed, deferred and rejected items. For stage closure cover the stage's topics and open questions. Share only relevant excerpts. Do not copy private transcripts into the project.
+- The reviewer reconstructs the choices from the source and checks for missing conditions, invented rules, reversals, incorrect statuses and ambiguities. The reviewer returns the exact snapshot, a short source reference, a finding and every gap. Missing discussion evidence is a gap. The lead records the actual result with `review-summary BATCH --snapshot HASH --reviewer ID --source "…" --note "…"`. Repeat `--gap "…"` per issue. If there is no independent reviewer or evidence, leave the review pending and continue unrelated work.
+- After a report with gaps, never overwrite it with another report on the same batch. Correct omissions, keep the original report and prepare a fresh batch using `--replaces OLD`. Review the new snapshot before presenting it. Preserve existing explicit instructions without asking for the same approval again. A successful review supplies no owner authorization and cannot replace implementation review.
+- For a large task or a stage ending with no new choices, use the appropriate scope and `--empty`. After a successful review run `record --batch BATCH` with the normal checkpoint flags, skipping `resolve`. This certifies only the completeness check. Preserve any separate milestone acceptance requirement. Routine progress notes can still use `--no-decisions`.
+
+The tool checks the recorded identities, coverage report and item revisions. It cannot verify the independence of the people or agents behind those identities, read missing messages or judge the meaning of the excerpt.
 
 ## Private preferences
 
@@ -71,10 +100,10 @@ Build and check after source changes. The owner reads the map and linked graph i
 
 ## Development records
 
-These conventions apply to fresh gameflow.py v4 workspaces. In an existing game, use the local equivalent. Retain its record format and project-specific rules until migration is authorized. Never replace a project generator by copying in this file. Old workspaces retain their own tool and schema.
+These conventions apply to fresh gameflow.py v5 workspaces. In an existing game, use the local equivalent. Retain its record format and project-specific rules until migration is authorized. Never replace a project generator by copying in this file. Old workspaces retain their own tool and schema.
 
 1. For a significant technical decision or player-visible feature, the architect maintains one bilingual record per distinct proposal or verified behavior in `docs/development/ID.json`. Use the same ID as the file stem. Link to it as `dev:ID`. Reuse the current record for corrections. Give a materially different proposal a new ID and optionally set `supersedes` to the prior dev:ID. Keep the earlier record. For a partial change use refs and specify scope instead of replacing the whole feature.
-2. Required keys are `id`, `name`, `description` and `status`. Use ru/en objects for both text fields. Lead with the visible situation and outcome. `refs` is a list of architecture IDs, full fields or dev:IDs. `decisions` is a list of zero-based integer checkpoint revisions. Record the decision in the journal before linking the revision. Optional `tags` and `limits` are short string lists. Keep actual file paths under `files`, relative to the project root. Retain the research and rationale in the original decision.
+2. Required keys are `id`, `name`, `description` and `status`. Use ru/en objects for both text fields. Lead with the visible situation and outcome. `refs` is a list of architecture IDs, full fields or dev:IDs. `decisions` is a list of zero-based integer checkpoint revisions. Link the upcoming journal revision when preparing a card for a new approval. Optional `tags` and `limits` are short string lists. Keep actual file paths under `files`, relative to the project root. Retain the research and rationale in the original decision.
 3. DRAFT has no task or approval. APPROVED and IMPLEMENTED require a `decision` pointing to a current approved decision and at least one valid journal revision. APPROVED permits planning only within authorized scope. IMPLEMENTED also requires at least one actual implementation file and `tasks` referencing DONE work with matching evidence. Never claim completion for a partial change. A stale dependency displays NEEDS_REVISION. Reconcile the record with its last verified revision when reopening a task. A superseded implementation leaves the current view only once a reviewed replacement is implemented. No card closes a milestone.
 4. Navigation is joined after computing the game model and task snapshots. `REFERENCES` carries no write permission, can never act as a task input and does not change planning. Use `show dev:ID` or `impact dev:ID` for direct links and proof. Find affected tasks from the actual rule or named field. Check semantic dependencies not declared in the graph separately. A brief may mention an unapproved idea only as an exclusion.
 5. The source of a decision is the entry in `docs/decisions/`. For an implementation include that decision in `decisionRefs` of at least one linked task. Use tags for discoverability. Check actual behavior against the approved scope and report the evidence and its limits separately.
@@ -89,11 +118,38 @@ Shape example only. Replace IDs, texts and references with actual local evidence
 
 The owner approves a milestone and its included features. The planner breaks it down into independently testable tasks. Keep milestone JSON in `docs/planning/milestones/ID.json` with `id`, `goal`, `features` (list of feature IDs), and `approval` (owner's actual authorization or null). Group features by epic where useful.
 
-Write each task to `docs/planning/tasks/ID.json`. Supply `id`, `milestone`, `feature`, English `outcome`, `excludes`, `system`, arrays `uses` (IDs or fields), `writes` (permitted project paths), `after` (task prerequisites), `accept`, `tests`, plus `route` (standard or independent), `state` (planned, working, review or done), and `reviewed` (initially null). Add platform or build instructions when relevant. Use project-relative forward-slash paths in writes. Include `caseFiles` for external scenario inputs (JSON or UTF-8 text), and `decisionRefs` for the list of required decision IDs. Dependency snapshots cover linked rules, named fields or whole cards, incoming ownership, relevant decisions, case contents and prerequisites. Keep shared rules at the card level. Do not use prototype inputs beyond the authorized scope.
+Write each task to `docs/planning/tasks/ID.json`. Supply `id`, `milestone`, `feature`, English `outcome`, `excludes`, `system`, arrays `uses` (IDs or fields), `writes` (permitted project paths), `after` (task prerequisites), `accept`, `tests`, plus `route` (standard or independent), `state` (planned, working, review or done), and `reviewed` (initially null). Add platform or build instructions when relevant. Use project-relative forward-slash paths in writes. Include `caseFiles` for external scenario inputs (JSON or UTF-8 text), and a nonempty `decisionRefs` list of required decision IDs. Reuse an approved scope for routine work. Dependency snapshots cover linked rules, named fields or whole cards, incoming ownership, relevant decisions, case contents and prerequisites. Keep shared rules at the card level. Do not use prototype inputs beyond the authorized scope.
 
 Run `build`. For AWAITING_DECISION inspect `pending` and the relevant topic summary. Only the owner or their explicit delegate can resolve those items. A task may need new planner review afterwards. For NEEDS_REVISION inspect the source, dependencies, tests and scope. Check current evidence. Only after a real planner review, set `reviewed` to that task's displayed snapshot and rebuild. Never copy a digest to silence a check. Reopen stale completed tasks, clear superseded evidence and review downstream effects. A successful build can report blocked tasks. It does not authorize them.
 
 Issue only READY or IN_PROGRESS tasks. For standard work ask the developer for tests and a separate reviewer for acceptance. For independent work add a distinct tester before review. Verify permission boundaries, equality cases, failures, integration and the current revision.
+
+## Code-to-documentation audit
+
+The reviewer starts from the task baseline and the actual submission. Inventory tracked and new files, including scenes, input maps, resources, serialization, configuration and edited tests. Compare the changes directly before reading the developer's summary. Identify each observable effect, even when two behaviors share a file or a single line. Trace each effect to the current approved decision and each required outcome back to evidence. Keep the last verified implementation distinct from a newly approved target.
+
+- For each task review the change and its affected boundaries. Repeat the relevant actions on the baseline and candidate, including adjacent inputs, defaults and failure cases. Test against the original expectations too. A changed assertion might hide a regression.
+- At stage closure audit the affected systems in both directions. On first adoption inspect the existing implementation for undocumented rules, obsolete behavior, missing work and conflicts. Run a whole-project audit on demand. Record the inspected scope, coverage gaps, evidence and unresolved findings in the existing report. Use the same records across checks.
+- Send clear defects straight to the developer. Keep the task in review and have an independent reviewer verify the corrected revision. Ask the owner only for genuine new choices or conflicting requirements. Preserve any existing authorization. Never turn observed behavior into approval. Distinguish planned work from regressions.
+
+For an accepted task with declared writes, attach a compact `comparison` object to its `review`. Use the real baseline identifier, actual changed paths and a separate observation per effect. Include every changed path in the declared writes. An unplanned file requires resolving the scope before acceptance. For visible or consequential effects use task decision IDs. For a behavior-preserving detail use an `internalReason` instead. A new effect lacking authorization belongs in `deviations` or `ownerQuestions` until resolved.
+
+```json
+{
+  "base": "build-1",
+  "files": ["src/results.ts", "tests/results.ts"],
+  "observations": [
+    {
+      "files": ["src/results.ts", "tests/results.ts"],
+      "effect": "The finished round displays its score once.",
+      "check": "Compared two round ends on both builds and reran the original restart test.",
+      "decisionRefs": ["ShowScore"]
+    }
+  ]
+}
+```
+
+The validator checks consistency of the submitted paths, links and observations. It cannot infer missing effects or inspect the running game. The reviewer must compare the inventory with the actual change and report any unavailable evidence. Keep a material gap in `deviations` and use `changes_requested`.
 
 ## Implementation review
 
@@ -102,7 +158,7 @@ Review the exact diff, tests and observed behavior against the approved decision
 | List on `review` | What to return |
 |---|---|
 | `implemented` | Verified outcomes tied to requirements and checks. State what was actually observed. |
-| `additionalDecisions` | Consequential choices introduced by the developer, with their effect and authorization if any. Group routine implementation details. |
+| `additionalDecisions` | Decision IDs of consequential developer choices. On acceptance each must also be in the task decisionRefs. Explain effects and authority in the evidence. Keep routine details in the report. |
 | `deviations` | Unresolved differences from the architecture, agreed behavior, scope or tests. Give expected versus actual and the location. |
 | `ownerQuestions` | Outstanding choices that affect this task. Give options, a recommendation and the consequence. Refer to a related finding by ID. |
 
