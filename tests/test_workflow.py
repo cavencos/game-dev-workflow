@@ -1,0 +1,129 @@
+"""Release checks using only temporary game data and the Python standard library."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+GEN = ROOT / 'game-dev/scripts/gameflow.py'
+
+
+class WorkflowTests(unittest.TestCase):
+    def invoke(self, tool, *args, failure=None):
+        p = subprocess.run([sys.executable, '-B', str(tool), *args], cwd=self.temp,
+                           capture_output=True, encoding='utf-8', timeout=30,
+                           env={**os.environ, 'GAME_DEV_PRIVATE_DIR': str(self.temp / 'private')})
+        if failure is None:
+            self.assertEqual(p.returncode, 0, p.stderr)
+        else:
+            self.assertNotEqual(p.returncode, 0)
+            self.assertIn(failure, p.stderr)
+        return p.stdout
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.temp = Path(tmp.name)
+        self.game = self.temp / 'Новая игра'
+        self.tool = self.game / 'tools/gameflow.py'
+        self.invoke(GEN, '--root', str(self.game), 'init', '--title', 'Tiny Game')
+
+    def test_create_and_resume(self):
+        self.invoke(self.tool, 'check')
+        self.assertEqual(len(list((self.game / '.codex/agents').glob('*.toml'))), 6)
+        self.assertNotIn('@@DATA@@', (self.game / 'Start.html').read_text(encoding='utf-8'))
+        self.invoke(GEN, '--root', str(self.game), 'init', '--title', 'Another', failure='Existing')
+        args = ('record', '--rev', '0', '--stage', 'design', '--role', 'architect',
+                '--summary', 'First discussion', '--next', 'Review the starting position')
+        self.invoke(self.tool, *args)
+        self.invoke(self.tool, *args, failure='Stale')
+        self.assertIn('Review the starting position', self.invoke(self.tool, 'status'))
+
+    def files(self):
+        return {p.relative_to(self.game): p.read_bytes() for p in self.game.rglob('*') if p.is_file()}
+
+    def test_compare_without_writes(self):
+        tool = ROOT / 'compare.py'
+        result = self.invoke(tool, str(self.game))
+        self.assertEqual(result.count('MATCH '), 13, result)
+        (self.game / 'AGENTS.md').write_text('Local rules', encoding='utf-8')
+        (self.game / 'workflow/design.md').unlink()
+        (self.game / 'tools/gameflow.py').write_text('raise RuntimeError()', encoding='utf-8')
+        before = self.files()
+        result = self.invoke(tool, str(self.game))
+        self.assertRegex(result, r'DIFFERENT\s+AGENTS.md')
+        self.assertRegex(result, r'MISSING\s+workflow/design.md')
+        self.assertEqual(self.files(), before)
+
+    def test_private_preferences(self):
+        tool = self.game / 'tools/preferences.py'
+        before = self.files()
+        self.invoke(tool, 'propose', 'Explain', '--topic', 'Discussion', '--text', 'One example')
+        self.assertEqual(json.loads(self.invoke(tool, 'list')), {})
+        self.invoke(tool, 'accept', 'Explain')
+        self.assertIn('Explain', json.loads(self.invoke(tool, 'list')))
+        self.assertEqual(self.files(), before)
+        self.invoke(tool, 'forget', 'Explain')
+        self.assertEqual(json.loads(self.invoke(tool, 'list')), {})
+
+    def test_partial_approval_and_independent_review(self):
+        def save(folder, data):
+            path = self.game / 'docs' / folder / (data['id'] + '.json')
+            path.write_text(json.dumps(data), encoding='utf-8')
+
+        def approve(item):
+            save('decisions', item)
+            rows = json.loads(self.invoke(self.tool, 'summary', 'Score'))['items']
+            item.update(approval='Test fixture', status='approved',
+                        reviewed=next(r['revision'] for r in rows if r['id'] == item['id']))
+            save('decisions', item)
+
+        def plan():
+            self.invoke(self.tool, 'build')
+            path = self.game / 'docs/generated/plan.json'
+            return json.loads(path.read_text(encoding='utf-8'))['tasks']
+
+        show = dict(id='Show', topic='Score', outcome='Show score', scope='End', impact='Feedback')
+        retry = dict(show, id='Retry', outcome='Prompt to retry', status='deferred')
+        approve(show)
+        save('decisions', retry)
+        labels = {'ru': 'Очки', 'en': 'Score'}
+        save('architecture', dict(id='Score', kind='system', name=labels, description=labels, decision='Show'))
+        save('planning/milestones', dict(id='Round', goal='Feedback', features=['Score'], approval='Fixture'))
+        task = dict(id='Display', feature='Score', system='Score', milestone='Round', outcome='Show score',
+                    excludes='Restart', uses=['Score'], writes=[], accept=['Visible'], tests=['End round'],
+                    after=[], state='planned', route='standard', reviewed=None, decisionRefs=['Show'])
+        save('planning/tasks', task)
+        save('planning/tasks', dict(task, id='Again', outcome='Prompt to retry', decisionRefs=['Retry']))
+        task['reviewed'] = plan()['Display']['snapshot']
+        save('planning/tasks', task)
+        rows = plan()
+        self.assertEqual(rows['Display']['availability'], 'READY')
+        self.assertEqual(rows['Again']['availability'], 'AWAITING_DECISION')
+        approve(retry)
+        self.assertEqual(plan()['Display'], rows['Display'])
+        save('decisions', dict(retry, scope='Every screen'))
+        self.assertEqual(plan()['Again']['pending'], {'Retry': 'needs_confirmation'})
+
+        report = self.game / 'review.md'
+        report.write_text('build-1 ' + task['reviewed'], encoding='utf-8')
+        review = dict(verdict='accepted', snapshot=task['reviewed'], revision='build-1',
+                      implemented=['Score visible'], additionalDecisions=[], deviations=[], ownerQuestions=[], limits=[])
+        task.update(state='done', author='dev', reviewer='qa', evidence=report.name, review=review)
+        for key in ('deviations', 'ownerQuestions'):
+            save('planning/tasks', dict(task, review=dict(review, **{key: ['Unresolved']})))
+            self.invoke(self.tool, 'build', failure='Resolve deviations')
+        incomplete = dict(review)
+        del incomplete['additionalDecisions']
+        save('planning/tasks', dict(task, review=incomplete))
+        self.invoke(self.tool, 'build', failure='review.additionalDecisions')
+        save('planning/tasks', task)
+        self.assertEqual(plan()['Display']['availability'], 'DONE')
+        self.invoke(self.tool, 'check')
+
+
+if __name__ == '__main__':
+    unittest.main()

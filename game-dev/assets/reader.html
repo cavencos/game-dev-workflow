@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Game Dev</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f7f3;color:#193e37;font:16px/1.5 system-ui,sans-serif;overflow-wrap:anywhere}
+header{background:#183f38;color:white;padding:18px 4%;display:flex;align-items:center;justify-content:space-between;gap:12px}
+main{width:93%;max-width:1450px;margin:26px auto;display:grid;grid-template-columns:minmax(210px,25%) 1fr;gap:24px}
+button,input{padding:10px 12px;border:1px solid #d5ded6;border-radius:9px;color:inherit;background:white;font:inherit;max-width:100%}
+button{cursor:pointer;overflow-wrap:anywhere}button:hover,button[aria-current=true]{background:#d8f1ba;border-color:#95b688;color:#14352c}
+header button{color:#193e37}nav{max-height:72vh;overflow:auto}nav button,input{display:block;width:100%;margin-bottom:7px;text-align:left}
+aside,article{min-width:0}section{border:1px solid #dce5dc;border-radius:14px;background:white;padding:20px;margin-bottom:12px}
+h1,h2,h3{line-height:1.15;letter-spacing:-.02em;margin:4px 0 12px}h2{font-size:20px}h3{font-size:17px}
+p{margin:4px 0 8px}small,code{font:13px/1.5 ui-monospace,Menlo,monospace;color:#4b6c66}
+pre{white-space:pre-wrap;background:#f3f6f1;padding:10px;border-radius:8px;overflow-wrap:anywhere}
+.node{background:#19483d;color:white;border-radius:10px;padding:12px;font-weight:600;align-self:center;text-align:center}
+.net{display:grid;grid-template-columns:1fr minmax(100px,.8fr) 1fr;align-items:center;gap:8px}.stack{display:grid;gap:7px;min-width:0}
+.stack button{font-size:14px}.row{border-top:1px solid #e6ece8;padding:14px 0 5px}
+.groups{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 14px}.groups button{padding:5px 8px;font-size:13px}
+nav strong{font-size:13px;display:block;margin:14px 0 7px;text-transform:uppercase;letter-spacing:.03em}
+.status{display:block;color:#546761;font-size:13px}.DRAFT{color:#874606}.IMPLEMENTED{color:#156044}.NEEDS_REVISION{color:#913729}
+a{color:#185346;text-underline-offset:3px}section a{display:inline-block;margin:2px 6px 3px 0}
+@media(max-width:750px){main,.net{grid-template-columns:1fr}nav{max-height:165px}main{gap:12px}}
+</style></head>
+<body><header><strong id="title"></strong><button id="lang">English</button></header>
+<main><aside><input type="search" id="query"><div class="groups" id="groups"></div><nav id="list"></nav></aside><article id="card"></article></main>
+<script type="application/json" id="data">@@DATA@@</script>
+<script>
+const $=id=>document.getElementById(id),db=JSON.parse($('data').textContent),cards={...db.cards,...db.development},ids=Object.keys(cards)
+let lang='ru',current='',field='',filter='all'
+const tr=(a,b)=>lang==='ru'?a:b
+function el(parent,tag,txt,cls){
+ const n=document.createElement(tag);if(txt!==undefined)n.textContent=txt;if(cls)n.className=cls;parent.appendChild(n);return n
+}
+function pick(parent,label,id){
+ const b=el(parent,'button',label);b.onclick=()=>{location.hash=id;if(id===current)render()};return b
+}
+const labels={DRAFT:['Предложение','Draft'],APPROVED:['Одобрено','Approved'],IMPLEMENTED:['Реализовано','Implemented'],NEEDS_REVISION:['Нужна сверка','Needs review'],SUPERSEDED:['Заменено','Superseded']}
+const status=s=>tr(...labels[s])
+const ranking={IMPLEMENTED:0,APPROVED:1,DRAFT:2,NEEDS_REVISION:3,SUPERSEDED:4}
+function link(box,path,label){
+ const a=el(box,'a',label||path);a.href='./'+path.split('/').map(encodeURIComponent).join('/');return a
+}
+function menu(){
+ const q=$('query').value.trim().toLowerCase(),list=$('list')
+ list.replaceChildren();$('groups').replaceChildren()
+ const groups=[['all',tr('Все','All')],['rules',tr('Архитектура','Architecture')],['dev',tr('Разработка','Development')]]
+ for(const [key,name] of groups){
+  const b=el($('groups'),'button',name);b.setAttribute('aria-current',String(key===filter))
+  b.onclick=()=>{filter=key;menu()}
+ }
+ for(const [group,title] of groups.slice(1)){
+  if(filter!=='all'&&filter!==group)continue
+  let keys=ids.filter(id=>{
+   if(id.startsWith('dev:')!==(group==='dev'))return false
+   const c=cards[id],fn=Object.keys(c.fields||{}).map(f=>id+'.'+f)
+   return [id,...fn,JSON.stringify(c)].join(' ').toLowerCase().includes(q)
+  })
+  if(!keys.length)continue
+  if(group==='dev')keys.sort((a,b)=>ranking[cards[a].status]-ranking[cards[b].status])
+  el(list,'strong',title+' · '+keys.length)
+  for(const id of keys){
+   const c=cards[id],b=pick(list,c.name[lang]+' · '+c.id,id)
+   if(group==='dev')el(b,'span',status(c.status),'status '+c.status)
+   b.setAttribute('aria-current',String(id===current))
+  }
+ }
+ if(!list.childNodes.length&&ids.length)el(list,'p',tr('Совпадений нет','No matches'))
+}
+function development(top,c){
+ el(top,'strong',status(c.status)+' · '+current,'status '+c.status)
+ el(top,'h1',c.name[lang]);el(top,'p',c.description[lang])
+ if(c.status==='DRAFT')el(top,'p',tr('Предложение. Действующие правила и задания сохраняются.','Proposal only. Existing rules and tasks are unchanged.'))
+ if(c.status==='NEEDS_REVISION')el(top,'p',tr('Сначала перепроверьте связанные задачи.','Recheck the linked tasks first.'))
+ if(c.replacedBy)pick(top,tr('Новая версия · ','Replacement · ')+c.replacedBy,c.replacedBy)
+ if(c.supersedes)pick(top,tr('Предыдущая реализация · ','Previous implementation · ')+c.supersedes,c.supersedes)
+ if(c.tags?.length)el(top,'small',c.tags.join(' · '))
+ if(c.decision){
+  const box=el(top,'div',undefined,'row')
+  link(box,'docs/decisions/'+c.decision+'.json',tr('Решение ','Decision ')+c.decision)
+  el(box,'p',c.outcome)
+  el(box,'p',tr('Область действия · ','Scope · ')+c.scope)
+  el(box,'p',c.approval)
+  if(c.reason)el(box,'p',c.reason[lang]||String(c.reason))
+ }
+ if(c.history.length){
+  const box=el(top,'div',undefined,'row')
+  link(box,'workflow/progress.json',tr('Журнал','Journal'))
+  for(const e of c.history)el(box,'p',e.revision+' · '+e.summary)
+ }
+ for(const t of c.proof){
+  const box=el(top,'div',undefined,'row')
+  link(box,'docs/planning/tasks/'+t.id+'.json',t.id+' · '+t.availability)
+  for(const check of t.tests)el(box,'p',check)
+  for(const path of t.caseFiles)link(box,path)
+  if(t.review){
+   link(box,t.evidence,tr('Отчёт · ','Evidence · ')+t.review.revision)
+   el(box,'strong',t.review.verdict==='accepted'?tr('Принято','Accepted'):tr('Нужны изменения','Changes requested'))
+   for(const [field,label] of [
+    ['implemented',tr('Проверено','Verified')],
+    ['additionalDecisions',tr('Дополнительные решения','Additional decisions')],
+    ['deviations',tr('Отклонения','Deviations')],
+    ['ownerQuestions',tr('Вопросы к автору игры','Owner questions')]
+   ]){
+    const values=t.review[field]
+    el(box,'p',label+' · '+(values.length?values.join(' · '):tr('нет','none')))
+   }
+   for(const v of t.review.limits)el(box,'p',tr('Ограничение · ','Limit · ')+v)
+  }
+ }
+ if((c.files||[]).length){
+  const box=el(top,'div',undefined,'row');el(box,'h3',tr('Файлы реализации','Implementation files'))
+  for(const path of c.files)link(box,path)
+ }
+ for(const v of c.limits||[])el(top,'p',tr('Ограничение · ','Limit · ')+v)
+}
+function render(){
+ document.documentElement.lang=lang;document.title=db.game;$('title').textContent=db.game+'   ·   '+ids.length+tr(' карточек',' cards')
+ $('lang').textContent=tr('English','Русский')
+ $('query').placeholder=tr('Метка, поле, задача, файл','Tag, field, task or file');$('query').setAttribute('aria-label',$('query').placeholder)
+ const key=location.hash.slice(1).split('.');current=ids.includes(key[0])?key[0]:ids[0];field=key[1]
+ const article=$('card');article.replaceChildren();menu()
+ const top=el(article,'section')
+ if(!current){el(top,'h1',tr('Карта игры','Game map'));el(top,'p',tr('После согласования первой механики агент добавит её карточки и связи.','After approval the agent will add the first cards and links.'));return}
+ const c=cards[current]
+ if(current.startsWith('dev:'))development(top,c)
+ else {el(top,'small',c.kind+' / '+current+' / '+c.decision);el(top,'h1',c.name[lang]);el(top,'p',c.description[lang])}
+ const links=el(article,'section');el(links,'h2',tr('Граф связей','Relationship graph'))
+ const g=el(links,'div',undefined,'net'),left=el(g,'div',undefined,'stack')
+ el(g,'div',current,'node');const right=el(g,'div',undefined,'stack')
+ el(left,'small',tr('Входящие','Incoming'));el(right,'small',tr('Исходящие','Outgoing'))
+ for(const r of db.edges){
+  const suffix=r.fields.length?' · '+r.fields.join(', '):''
+  if(r.target===current)pick(left,r.source+' → '+r.type+suffix,r.source)
+  if(r.source===current)pick(right,r.type+' → '+r.target+suffix,r.target+(r.fields.length?'.'+r.fields[0]:''))
+ }
+ if(Object.keys(c.fields||{}).length){
+  const box=el(article,'section');el(box,'h2',tr('Параметры','Parameters'))
+  for(const [name,f] of Object.entries(c.fields)){
+   const row=el(box,'div',undefined,'row');if(field===name)row.style.background='#edf8dc'
+   const path=current+'.'+name
+   el(row,'code',path+' · '+f.status);el(row,'h3',f.name[lang]);el(row,'p',f.description[lang])
+   el(row,'small',[f.type,f.mode,f.domain,f.unit].filter(Boolean).join(' · '))
+   el(row,'pre',f.value===null?tr('Не задано','Unspecified'):JSON.stringify(f.value,null,2))
+   if(db.writers[path])pick(row,'WRITES ← '+db.writers[path],db.writers[path])
+  }
+ }
+ if((c.examples||[]).length){
+  const ex=el(article,'section');el(ex,'h2',tr('Проверочные примеры','Reference examples'))
+  for(const item of c.examples)el(ex,'pre',JSON.stringify(item,null,2))
+ }
+}
+$('lang').onclick=()=>{lang=tr('en','ru');render()}
+$('query').oninput=menu;window.addEventListener('hashchange',render);render()
+</script></body></html>

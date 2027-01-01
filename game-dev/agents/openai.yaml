@@ -1,0 +1,14 @@
+interface:
+  display_name: Game Dev
+  short_description: Design, build, test and resume any game project
+  default_prompt: Use $game-dev to resume this game from its saved checkpoint and
+    discuss the next step in Russian.
+  icon_small: assets/icon.svg
+  icon_large: assets/icon.svg
+policy:
+  products:
+  - chatgpt
+  - codex
+  - api
+  - atlas
+  allow_implicit_invocation: true
