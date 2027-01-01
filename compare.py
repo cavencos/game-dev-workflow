@@ -1,5 +1,6 @@
 """Compare a game with this release using a disposable reference workspace."""
 import argparse
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -9,10 +10,72 @@ ROOT = Path(__file__).resolve().parent
 VERSION = (ROOT / 'VERSION').read_text(encoding='utf-8').strip()
 
 
-def compare(project):
+def checked_root(project):
     project = project.expanduser().resolve(strict=True)
     if not project.is_dir() or project in (ROOT, ROOT / "game-dev"):
         raise ValueError('Choose the root of an existing game.')
+    return project
+
+
+def inspect_path(project, rel):
+    target = project / rel
+    try:
+        for i in range(1, len(rel.parts)+1):
+            part = project / Path(*rel.parts[:i])
+            if part.is_symlink() or project not in part.resolve().parents:
+                return 'SKIP_LINK'
+        if not target.exists():
+            return 'MISSING'
+        if not target.is_file() or target.stat().st_size > 2_000_000:
+            return 'INSPECT'
+    except (OSError, RuntimeError):
+        return 'INSPECT'
+    return None
+
+
+def unique_keys(pairs):
+    if len(dict(pairs)) != len(pairs):
+        raise ValueError('Duplicate journal key')
+    return dict(pairs)
+
+
+def preflight(project):
+    """Report compatibility hints only. Do not execute or print target content."""
+    local = ('tools/workflow.py', 'docs/tools/project.py', 'AGENTS.override.md')
+    if any(inspect_path(project, Path(name)) != 'MISSING' for name in local):
+        yield 'CUSTOM     Local instructions or tools detected. Map local equivalents before adoption.'
+    path = Path('workflow/progress.json')
+    state = inspect_path(project, path)
+    if state:
+        yield f'UNKNOWN    Journal {state}. Preserve the local workflow and inspect its native format.'
+        return
+    try:
+        data = json.loads((project / path).read_text(encoding='utf-8-sig'), object_pairs_hook=unique_keys)
+        marker = data.get('format') if isinstance(data, dict) else None
+        if marker == 'game-dev/v4':
+            yield 'LEGACY     game-dev/v4. Keep the v4 reader and approvals. Do not replace tools or retag.'
+            return
+        if marker != 'game-dev/v5':
+            yield 'UNKNOWN    Unrecognized format. Inspect the local schema before adoption.'
+            return
+        rows = data.get('history')
+        if not isinstance(rows, list) or not rows or not all(isinstance(row, dict) for row in rows):
+            raise ValueError('Invalid history')
+        for row in rows[1:]:
+            batch = row.get('batch')
+            if row.get('noDecisions') is True and 'batch' not in row:
+                continue
+            if (not isinstance(batch, str) or not batch.strip() or 'noDecisions' in row
+                    or not isinstance(data.get('reviews'), dict) or batch not in data['reviews']):
+                yield 'INSPECT    game-dev/v5 with incomplete checkpoint links. Preserve historical evidence.'
+                return
+        yield 'SCHEMA     game-dev/v5 declared. Run local validation to verify records and approvals.'
+    except (OSError, ValueError, RecursionError):
+        yield 'UNKNOWN    Unreadable or invalid journal. Keep the original and inspect a copy.'
+
+
+def compare(project):
+    project = checked_root(project)
     # Never run code from the target. Exclude project state and generated views.
     with tempfile.TemporaryDirectory(prefix='gd-reference-') as tmp:
         reference = Path(tmp) / 'reference'
@@ -28,16 +91,8 @@ def compare(project):
             ):
                 continue
             target = project / rel
-            if any((project / Path(*rel.parts[:n])).is_symlink()
-                   for n in range(1, len(rel.parts)+1)):
-                state = 'SKIP_LINK'
-            elif project not in target.resolve().parents:
-                state = 'SKIP_LINK'
-            elif not target.exists():
-                state = 'MISSING'
-            elif not target.is_file() or target.stat().st_size > 2_000_000:
-                state = 'INSPECT'
-            else:
+            state = inspect_path(project, rel)
+            if state is None:
                 try:
                     state = ('MATCH' if target.read_text(encoding='utf-8-sig')
                              == path.read_text(encoding='utf-8') else 'DIFFERENT')
@@ -52,7 +107,10 @@ def main():
     args = parser.parse_args()
     print('Reference release', VERSION)
     try:
-        for state, path in compare(args.game):
+        project = checked_root(args.game)
+        for message in preflight(project):
+            print(message)
+        for state, path in compare(project):
             print(f'{state:<12} {path}')
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.error(str(error))

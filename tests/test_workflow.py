@@ -37,7 +37,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn('@@DATA@@', (self.game / 'Start.html').read_text(encoding='utf-8'))
         self.invoke(GEN, '--root', str(self.game), 'init', '--title', 'Another', failure='Existing')
         args = ('record', '--rev', '0', '--stage', 'design', '--role', 'architect',
-                '--summary', 'First discussion', '--next', 'Review the starting position')
+                '--no-decisions', '--summary', 'First discussion', '--next', 'Review the starting position')
         self.invoke(self.tool, *args)
         self.invoke(self.tool, *args, failure='Stale')
         self.assertIn('Review the starting position', self.invoke(self.tool, 'status'))
@@ -74,12 +74,20 @@ class WorkflowTests(unittest.TestCase):
             path = self.game / 'docs' / folder / (data['id'] + '.json')
             path.write_text(json.dumps(data), encoding='utf-8')
 
-        def approve(item):
-            save('decisions', item)
-            rows = json.loads(self.invoke(self.tool, 'summary', 'Score'))['items']
-            item.update(approval='Test fixture', status='approved',
-                        reviewed=next(r['revision'] for r in rows if r['id'] == item['id']))
-            save('decisions', item)
+        def approve(item, revision):
+            save('decisions', dict(item, status='proposed'))
+            batch = item['id'] + 'Review'
+            self.invoke(self.tool, 'present', 'Score', batch, '--scope', 'ordinary')
+            self.invoke(self.tool, 'resolve', batch, '--approve', item['id'], '--authority', 'Test fixture')
+            item.update(json.loads((self.game / 'docs/decisions' / (item['id'] + '.json')).read_text()))
+            labels = {'ru': 'Очки', 'en': 'Score'}
+            if revision:
+                save('development', dict(id='Restart', name=labels, description=labels, status='APPROVED',
+                                         decisions=[revision + 1], decision=item['id']))
+            else:
+                save('architecture', dict(id='Score', kind='system', name=labels, description=labels, decision=item['id']))
+            self.invoke(self.tool, 'record', '--rev', str(revision), '--role', 'architect', '--stage', 'design',
+                        '--summary', 'Fixture', '--next', 'Review', '--batch', batch)
 
         def plan():
             self.invoke(self.tool, 'build')
@@ -88,7 +96,7 @@ class WorkflowTests(unittest.TestCase):
 
         show = dict(id='Show', topic='Score', outcome='Show score', scope='End', impact='Feedback')
         retry = dict(show, id='Retry', outcome='Prompt to retry', status='deferred')
-        approve(show)
+        approve(show, 0)
         save('decisions', retry)
         labels = {'ru': 'Очки', 'en': 'Score'}
         save('architecture', dict(id='Score', kind='system', name=labels, description=labels, decision='Show'))
@@ -103,11 +111,15 @@ class WorkflowTests(unittest.TestCase):
         rows = plan()
         self.assertEqual(rows['Display']['availability'], 'READY')
         self.assertEqual(rows['Again']['availability'], 'AWAITING_DECISION')
-        approve(retry)
+        approve(retry, 1)
         self.assertEqual(plan()['Display'], rows['Display'])
         save('decisions', dict(retry, scope='Every screen'))
-        self.assertEqual(plan()['Again']['pending'], {'Retry': 'needs_confirmation'})
+        status = self.invoke(self.tool, 'task', 'Again', failure='No active brief')
+        self.assertEqual(json.loads(status)['pending'], {'Retry': 'needs_confirmation'})
+        self.invoke(self.tool, 'build', failure='Expected approved decision')
 
+        self.invoke(self.tool, 'check', failure='Missing or changed approved decision')
+        save('decisions', retry)
         report = self.game / 'review.md'
         report.write_text('build-1 ' + task['reviewed'], encoding='utf-8')
         review = dict(verdict='accepted', snapshot=task['reviewed'], revision='build-1',
@@ -116,6 +128,8 @@ class WorkflowTests(unittest.TestCase):
         for key in ('deviations', 'ownerQuestions'):
             save('planning/tasks', dict(task, review=dict(review, **{key: ['Unresolved']})))
             self.invoke(self.tool, 'build', failure='Resolve deviations')
+        save('planning/tasks', dict(task, review=dict(review, additionalDecisions=['Unknown'])))
+        self.invoke(self.tool, 'build', failure='unlinked decision')
         incomplete = dict(review)
         del incomplete['additionalDecisions']
         save('planning/tasks', dict(task, review=incomplete))
