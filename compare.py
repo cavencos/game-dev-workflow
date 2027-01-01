@@ -70,6 +70,11 @@ def preflight(project):
                 yield 'INSPECT    game-dev/v5 with incomplete checkpoint links. Preserve historical evidence.'
                 return
         yield 'SCHEMA     game-dev/v5 declared. Run local validation to verify records and approvals.'
+        baseline = inspect_path(project, Path('workflow/implementation.json'))
+        if not data.get('implementationBase') or baseline is not None:
+            yield 'INSPECT    Verify the original implementation and adoption history before using the v5 baseline procedure.'
+        else:
+            yield 'BASELINE   Reference present. Use the local validator to verify the inventory and reviews.'
     except (OSError, ValueError, RecursionError):
         yield 'UNKNOWN    Unreadable or invalid journal. Keep the original and inspect a copy.'
 

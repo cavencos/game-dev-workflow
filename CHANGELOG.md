@@ -1,6 +1,11 @@
 # Changelog
 
-## 1.1.0-rc.1 — unreleased
+## 1.1.0 — 2027-01-01
+
+- Verify actual implementation files and the entire review report against the accepted task. Preserve every reviewed change in order, even when a later task edits the same file. A rebuild cannot replace the original evidence.
+- Add read-only `changes` and `changes TASK_ID`. Detect unassigned additions, edits and removals. Check both the recorded verdict and the report contents, including edits that preserve the revision and snapshot.
+- Separate ongoing work from final acceptance. The planner records the review seal after independent review. Historical work keeps its evidence without authorizing future tasks. The inventory handles common engine inputs, cross-platform text line endings and binary Git LFS identities.
+- Provide a two-step baseline import for previously verified v5 workspaces. Keep older and custom workspaces on their own tools until their owner authorizes a tested migration.
 
 - Capture ordered decisions, partial answers and review evidence before closing a checkpoint. Preserve decisions superseded by recorded replacements. Expose history on demand.
 - Require independent checks on large and stage-end summaries. Allow a one-off check or persistent review of every summary on request.

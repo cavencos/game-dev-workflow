@@ -2,12 +2,14 @@
 import argparse
 from datetime import date
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
 import re
 import sys
 import tempfile
+from functools import lru_cache
 
 ROLES = {
     "architect": "Discuss one design question, work through an example, record drafts and publish approved card changes. Keep research separate. Maintain development cards, with proposals distinct from verified behavior.",
@@ -30,6 +32,7 @@ Use the current game files as the source of truth. Speak the owner's language. U
 7. Use one decision process from research through release. See workflow/project.md, Decision summaries. Discuss one important question at a time. Save individually reviewable choices as they arise. Before requesting approval, run `present TOPIC BATCH --scope ordinary|large|stage-close` and preserve its order. By default get an independent game_reviewer completeness check before showing large-task or stage-end summaries. Use --review for one requested check and review-mode all only on explicit request. See Summary review in workflow/project.md. The lead classifies work by scope, affected systems, prior commitments, cost of reversal and architectural impact. Follow the owner’s classification. Use large if uncertain. A pending review cannot grant authority. Record the owner response immediately using `resolve`, then link each approved choice to an architecture or development card. Recover unfinished batches before requesting a new decision. At each meaningful boundary return ONE short list of settled, proposed and deferred choices with consequences for the owner's approval. Honor explicit instructions, delegation and partial answers. A feature does not authorize unspecified behavior. Before implementing or integrating a new decision about experience, architecture, acceptance or scope, preserve current behavior and pause just the dependent work. Continue routine internal work. Never count silence, a demo or a passing review as owner approval.
 8. For implementation questions use the Development section and gameflow.py find/show. Include the four lists from Implementation review in workflow/project.md in one concise task summary. Route a clear defect directly to the developer and repeat the independent check. Ask only about outstanding owner choices. Use the code-to-documentation audit in workflow/project.md for every submitted change, affected systems at stage end, initial adoption and full audits on request. Separate actual behavior from owner decisions and drafts. Have the architect update the record after verification. A completed task does not imply milestone acceptance.
 9. Only the lead handles private designer preferences. See workflow/project.md, Private preferences. Consult relevant confirmed preferences when proposing options. Remember explicit requests immediately. Review other candidates together after the task. Never treat a preference as authorization or copy the private record to project outputs.
+10. Read Implementation integrity in workflow/project.md. Stop on unexpected implementation or evidence changes from status, identify the affected task and route to independent review. Use changes to inspect pending files. Mark a reviewed task done only with the exact seal from changes TASK_ID and an affirmative reviewer decision. Preserve old reports. Never regenerate a baseline or a seal to clear a mismatch. Require a clean check before acceptance or publication.
 """
 STAMP = "<!-- game-dev generated -->"
 MARK = "game-dev/v5"
@@ -69,6 +72,19 @@ def persist(p,body):
     finally:
         Path(t.name).unlink(missing_ok=True)
 
+@lru_cache(maxsize=1)
+def inventory():
+    # Load the sibling installed by this generator, even when imported as a library.
+    spec=importlib.util.spec_from_file_location("game_inventory",Path(__file__).with_name("inventory.py"))
+    module=importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+def integrity_hash(value):
+    return hashlib.sha256(dump(value).encode("utf-8")).hexdigest()
+
+BASELINE="workflow/implementation.json"
+
 def init(root,title):
     require(valid(title) and len(title.splitlines())==1,"Give a one-line game title")
     home=Path(__file__).resolve().parents[1]
@@ -76,6 +92,7 @@ def init(root,title):
     outputs={"AGENTS.md":GUIDE, ".codex/config.toml":
              "[agents]\nenabled = true\nmax_concurrent_threads_per_session = 3\n",
              "tools/gameflow.py":Path(__file__).read_text(encoding="utf-8"),
+             "tools/inventory.py":(home/"scripts/inventory.py").read_text(encoding="utf-8"),
              "tools/preferences.py":(home/"scripts/preferences.py").read_text(encoding="utf-8"),
              "tools/reader.html":(home/"assets/reader.html").read_text(encoding="utf-8")}
     for name in ("project","design"):
@@ -90,18 +107,22 @@ def init(root,title):
         outputs[".codex/agents/"+name+".toml"]=(
             f'name = "{name}"\ndescription = {json.dumps(rule)}\n'
             f'developer_instructions = {json.dumps(instructions)}\n')
-    outputs["workflow/progress.json"]=dump({"format":MARK,"game":title,"history":[{
+    journal={"format":MARK,"game":title,"history":[{
         "date":str(date.today()),"stage":"concept","role":"architect","summary":"Workspace initialized.",
         "next":"Use the owner's brief to identify the core player action and the smallest playable test. Ask only for a missing decision.",
-        "refs":[]}]})
+        "refs":[]}]}
     for folder in ("architecture","development","decisions","topics","research","planning/milestones","planning/tasks"):
         outputs["docs/"+folder+"/.gitkeep"]=""
     root.mkdir(parents=True,exist_ok=True)
     # Never merge into another workflow. Existing engine files may coexist.
     for rel in ("AGENTS.md","AGENTS.override.md","PROJECT_STATE.md","Start.html","workflow","docs",
-                ".codex","tools/workflow.py","tools/gameflow.py","tools/preferences.py","tools/reader.html"):
+                ".codex","tools/workflow.py","tools/gameflow.py","tools/inventory.py","tools/preferences.py","tools/reader.html"):
         p=inside(root,rel)
         require(not p.exists(),f"Existing {rel}. Use this project's own workflow.")
+    baseline={"origin":"init","files":inventory().scan(root),"historical":{}}
+    journal["implementationBase"]=integrity_hash(baseline)
+    outputs[BASELINE]=dump(baseline)
+    outputs["workflow/progress.json"]=dump(journal)
     made=[]
     try:
         for folder in (".codex/agents","docs/architecture","docs/development","docs/decisions","docs/research","docs/topics",
@@ -507,7 +528,7 @@ def verify_review(root,t,signature):
     require(all(valid(x) for x in people) and len({x.strip().casefold() for x in people})==len(people),
             "Review identities "+t["id"])
     review=t.get("review",{})
-    done=t["state"]=="done"
+    done=t["state"] in ("done","historical")
     allowed=("accepted",) if done else ("accepted","changes_requested")
     require(isinstance(review,dict) and review.get("verdict") in allowed and
             review.get("snapshot")==signature and valid(review.get("revision")),
@@ -546,7 +567,9 @@ def compile_tasks(root,cards,edges,decisions,data):
         for k in ("uses","writes","accept","tests","after"):
             strings(t[k],key+" "+k,k in ("after","writes"))
         for path in t["writes"]:project_path(root,path,existing=False)
-        require(t["route"] in ("standard","independent") and t["state"] in ("planned","working","review","done"),key)
+        require(t["route"] in ("standard","independent") and t["state"] in ("planned","working","review","done","historical"),key)
+        require(not {"availability","snapshot","pending","readiness"} & t.keys(),
+                "Remove generated task fields: "+key)
         parents=[walk(pid) for pid in t["after"]]
         deps,linked,cases,scope=included_inputs(root,t,cards,edges,decisions)
         pending={k:d["status"] for k,d in scope.items() if d["status"]!="approved"}
@@ -558,7 +581,11 @@ def compile_tasks(root,cards,edges,decisions,data):
         unresolved=[k+"."+n for k,c in deps.items() for n,f in c.get("fields",{}).items() if f["status"]=="open"]
         relevant={k:v for k,v in t.items() if k not in ("state","reviewed","author","tester","reviewer","evidence","review")}
         signature=digest([m,relevant,deps,linked,cases,scope,[p["snapshot"] for p in parents]])
-        if not valid(m.get("approval")) or t["feature"] not in m["features"]:state="UNAUTHORIZED"
+        if t["state"]=="historical":
+            require(valid(t.get("reviewed")),"Missing historical snapshot: "+key)
+            verify_review(root,t,t["reviewed"])
+            state="HISTORICAL"
+        elif not valid(m.get("approval")) or t["feature"] not in m["features"]:state="UNAUTHORIZED"
         elif pending:state="AWAITING_DECISION"
         elif unresolved:state="OPEN_INPUT"
         elif t.get("reviewed")!=signature:state="NEEDS_REVISION"
@@ -572,6 +599,136 @@ def compile_tasks(root,cards,edges,decisions,data):
         return out[key]
     for key in tasks:walk(key)
     return tasks,out
+
+def report_hash(root,t):
+    report=project_path(root,t["evidence"])
+    require(not inventory().tracked(t["evidence"]),
+            "Keep evidence separate from game files. Use Markdown or reports/ID.json: "+t["id"])
+    return inventory().fingerprint(report)
+
+def task_hash(t):
+    # A seal covers the full submitted record, including the review, except itself.
+    review={k:v for k,v in t["review"].items() if k!="seal"}
+    return integrity_hash(dict(t,state="done",review=review))
+
+def proof(root,t,order,previous,changes):
+    report=report_hash(root,t)
+    body={"order":order,"previous":previous,"report":report,"changes":changes}
+    body["digest"]=integrity_hash([task_hash(t),body])
+    return body
+
+def replay_reviews(root,data,tasks,plan):
+    base_path=inside(root,BASELINE)
+    require(base_path.is_file() and data.get("implementationBase"),
+            "Missing implementation baseline. Inspect MIGRATION.md before adopting the new tools.")
+    baseline=read(base_path)
+    previous=integrity_hash(baseline)
+    require(previous==data["implementationBase"],"Changed implementation baseline. Restore the verified copy.")
+    files=dict(baseline["files"])
+    history=baseline["historical"]
+    accepted=set(history)
+    for k,item in history.items():
+        t=tasks.get(k)
+        require(t and t["state"] in ("done","historical") and task_hash(t)==item["task"] and report_hash(root,t)==item["report"],
+                "Historical task or evidence changed: "+k)
+    ordered=[]
+    active={}
+    for k,t in tasks.items():
+        if k in history:continue
+        for path in t["writes"]:
+            require(inventory().tracked(path),"Outside implementation inventory for "+k+": "+path)
+        if t["state"] in ("done","historical"):
+            seal=t.get("review",{}).get("seal")
+            require(isinstance(seal,dict) and type(seal.get("order")) is int,
+                    "Missing review seal for "+k+". Review the actual submission with changes ID.")
+            ordered.append((seal["order"],k))
+        elif plan[k]["availability"] in ("IN_PROGRESS","REVIEW"):
+            for path in t["writes"]:
+                require(path not in active,"Overlapping active work: "+path)
+                active[path]=k
+    for i,(order,key) in enumerate(sorted(ordered),1):
+        t=tasks[key]
+        require(order==i and set(t["after"])<=accepted,"Invalid review order for "+key)
+        review=t["review"]
+        seal=review["seal"]
+        changes=seal.get("changes")
+        declared=review.get("comparison",{}).get("files",[])
+        require(isinstance(changes,dict) and set(changes)==set(declared) and set(changes)<=set(t["writes"]),
+                "Review coverage differs from sealed changes: "+key)
+        expected=proof(root,t,i,previous,changes)
+        require(seal.get("report")==expected["report"],"Changed review evidence: "+key+" · "+t["evidence"])
+        require(seal==expected,"Changed task, review or receipt chain: "+key)
+        for path,change in changes.items():
+            require(isinstance(change,dict) and set(change)=={"before","after"} and
+                    change["before"]==files.get(path) and change["before"]!=change["after"],
+                    "Changed review baseline: "+path)
+            if change["after"] is None:
+                del files[path]
+            else:
+                require(isinstance(change["after"],str) and re.fullmatch("[0-9a-f]{64}",change["after"]),
+                        "Invalid implementation fingerprint: "+path)
+                files[path]=change["after"]
+        accepted.add(key)
+        previous=expected["digest"]
+    actual=inventory().scan(root)
+    changes={p:{"before":files.get(p),"after":actual.get(p)}
+             for p in sorted(actual.keys() | files.keys()) if actual.get(p)!=files.get(p)}
+    return changes,active,len(ordered)+1,previous
+
+def inspect_implementation(root,data,tasks,plan,*,strict=False,preview=None):
+    changes,active,order,previous=replay_reviews(root,data,tasks,plan)
+    if preview is not None:
+        if not preview:return {"changes":changes}
+        t=tasks[identifier(preview)]
+        require(plan[preview]["availability"]=="REVIEW" and t.get("review",{}).get("verdict")=="accepted",
+                "Obtain an independent accepted review for the current snapshot before sealing "+preview)
+        require("seal" not in t["review"],"A preview requires an unsealed review: "+preview)
+        observed=set(t["review"].get("comparison",{}).get("files",[]))
+        unassigned=set(changes)-set(active)
+        require(not unassigned,"Unassigned changes: "+", ".join(sorted(unassigned)))
+        submission={p:change for p,change in changes.items() if active[p]==preview}
+        require(observed==set(submission),
+                "Compare every actual change before acceptance: "+", ".join(sorted(observed^set(submission))))
+        return {"task":preview,"seal":proof(root,t,order,previous,submission),
+                "otherPending":sorted(set(changes)-set(submission))}
+    if strict:
+        for key,t in tasks.items():
+            require(t["state"]!="done" or plan[key]["availability"]=="DONE",
+                    "Stale completed task: "+key+" · "+plan[key]["availability"])
+    pending=set(changes) if strict else set(changes)-set(active)
+    require(not pending,"Unreviewed implementation changes: "+", ".join(sorted(pending)))
+    return sorted(changes)
+
+def adopt_baseline(root,data,journal,args):
+    """Preview a cutover on an existing, separately verified v5 project. Never reseal."""
+    target=inside(root,BASELINE)
+    require("implementationBase" not in data and valid(args.revision),"Baseline already set or missing revision")
+    check_coverage(root,data)
+    decisions=decision_index(root,data)
+    cards,edges,_=compile_cards(root,decisions)
+    tasks,plan=compile_tasks(root,cards,edges,decisions,data)
+    development(root,data,cards,tasks,plan,decisions)
+    historical={}
+    for key,t in tasks.items():
+        require(t["state"] in ("planned","done"),"Finish or isolate pending work before adoption: "+key)
+        if t["state"]=="done":
+            require(plan[key]["availability"]=="DONE" and "seal" not in t["review"],
+                    "Inspect historical review before adoption: "+key)
+            historical[key]={"task":task_hash(t),"report":report_hash(root,t)}
+    baseline={"origin":args.revision,"files":inventory().scan(root),"historical":historical}
+    token=integrity_hash(baseline)
+    if not args.confirm:
+        print(dump({"digest":token,"baseline":baseline}))
+        return
+    require(args.confirm==token,"Baseline changed since preview. Inspect the new diff.")
+    # An interrupted first write is recoverable only when the exact data matches.
+    if target.exists():
+        require(read(target)==baseline,"Refusing to overwrite an existing implementation baseline")
+    else:
+        persist(target,dump(baseline))
+    data["implementationBase"]=token
+    persist(journal,dump(data))
+    print("Recorded verified baseline",args.revision,token)
 
 def handoff(data):
     require(data["format"]==MARK and data["history"],
@@ -628,7 +785,7 @@ def development(root,data,cards,tasks,plan,decisions):
             proof.append(item)
         if status=="IMPLEMENTED":
             if any(p["availability"]!="DONE" for p in proof):
-                require(any(p["availability"] in ("OPEN_INPUT","NEEDS_REVISION","BLOCKED","UNAUTHORIZED","AWAITING_DECISION")
+                require(any(p["availability"] in ("OPEN_INPUT","NEEDS_REVISION","BLOCKED","UNAUTHORIZED","AWAITING_DECISION","HISTORICAL")
                             for p in proof),"Unfinished implementation: "+node)
                 status="NEEDS_REVISION"
         if resolution.get("status")=="superseded":
@@ -668,10 +825,11 @@ def development(root,data,cards,tasks,plan,decisions):
         if "replacedBy" in c:c["status"]="SUPERSEDED"
     return records,nav
 
-def compile_all(root,data):
+def compile_all(root,data,*,strict=False):
     decisions=decision_index(root,data)
     cards,edges,writers=compile_cards(root,decisions)
     tasks,plan=compile_tasks(root,cards,edges,decisions,data)
+    inspect_implementation(root,data,tasks,plan,strict=strict)
     model=digest([cards,edges,writers])
     dev,nav=development(root,data,cards,tasks,plan,decisions)
     graph={"format":MARK,"game":data["game"],"model":model,"cards":cards,
@@ -711,8 +869,8 @@ def lookup(root,data,args):
            and (not sep or not e["fields"] or e["source"]==k or f in e["fields"])],
            "inspect":sorted(affected),"linkedTasks":cards[k].get("tasks",[])}))
 
-def render(root,data):
-    graph,_,plan=compile_all(root,data)
+def render(root,data,*,strict=False):
+    graph,_,plan=compile_all(root,data,strict=strict)
     cards=graph["cards"]
     template=inside(root,"tools/reader.html").read_text(encoding="utf-8")
     require(template.count("@@DATA@@")==1,"Invalid reader template")
@@ -736,6 +894,14 @@ def run(root,args):
         require(view.read_text(encoding="utf-8")==previous,"State differs. Inspect the journal and view before rebuilding.")
     for ref in (data["history"][-1]["refs"] if args.cmd!="audit" else []):
         require(inside(root,ref).is_file(),"Missing handoff input "+ref)
+    if args.cmd in ("baseline","changes"):
+        if args.cmd=="baseline":
+            return adopt_baseline(root,data,journal,args)
+        decisions=decision_index(root,data)
+        cards,edges,_=compile_cards(root,decisions)
+        tasks,plan=compile_tasks(root,cards,edges,decisions,data)
+        print(dump(inspect_implementation(root,data,tasks,plan,preview=args.key)))
+        return
     if args.cmd=="review-mode":
         data["reviewMode"]=args.mode
         persist(journal,dump(data))
@@ -757,6 +923,10 @@ def run(root,args):
         _,errors=coverage(root,data,decision_index(root))
         if errors:print("Incomplete capture",dump(errors))
         if (root/"workflow/PENDING.md").exists():print("Read workflow/PENDING.md before proceeding.")
+        cards,edges,_=compile_cards(root,current)
+        tasks,plan=compile_tasks(root,cards,edges,current,data)
+        pending=inspect_implementation(root,data,tasks,plan)
+        if pending:print("Pending implementation review:",", ".join(pending))
         return
     if args.cmd=="record":
         require(len(data["history"])-1==args.rev,"Stale revision. Reread status.")
@@ -822,6 +992,7 @@ def run(root,args):
         decisions=decision_index(root)
         cards,edges,_=compile_cards(root,decisions)
         tasks,plan=compile_tasks(root,cards,edges,decisions,data)
+        inspect_implementation(root,data,tasks,plan)
         state=plan[args.key]
         print(dump(state))
         require(state["availability"] in ("READY","IN_PROGRESS"),"No active brief")
@@ -834,7 +1005,7 @@ def run(root,args):
         recorded={h.get("batch") for h in data["history"]}
         open_batches=[name for name,r in data.get("reviews",{}).items() if name not in recorded and "replacedBy" not in r]
         print("Recorded approvals:",len(captured),"| Open batches:",", ".join(open_batches) or "none")
-    results=render(root,data)
+    results=render(root,data,strict=args.cmd=="check")
     changes=[]
     for rel,body in results.items():
         p=inside(root,rel)
@@ -861,6 +1032,10 @@ def main():
     sub=ap.add_subparsers(dest="cmd",required=True)
     sub.add_parser("init").add_argument("--title",required=True)
     for name in ("status","check","build","audit"):sub.add_parser(name)
+    sub.add_parser("changes").add_argument("key",nargs="?",default="")
+    baseline=sub.add_parser("baseline")
+    baseline.add_argument("--revision",required=True)
+    baseline.add_argument("--confirm")
     search=sub.add_parser("find")
     search.add_argument("key")
     search.add_argument("--limit",type=int,choices=range(1,101),default=10)
@@ -896,7 +1071,7 @@ def main():
     if args.cmd=="init":
         require(root!=Path(__file__).resolve().parents[1],"Supply an explicit project --root")
         return init(root,args.title)
-    if args.cmd in ("record","build","present","resolve","review-mode","review-summary"):
+    if args.cmd in ("record","build","present","resolve","review-mode","review-summary") or (args.cmd=="baseline" and args.confirm):
         lock=inside(root,"workflow/.lead.lock")
         with lock.open("x") as f:f.write(str(os.getpid()))
         try:run(root,args)

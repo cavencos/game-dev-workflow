@@ -48,7 +48,7 @@ class WorkflowTests(unittest.TestCase):
     def test_compare_without_writes(self):
         tool = ROOT / 'compare.py'
         result = self.invoke(tool, str(self.game))
-        self.assertEqual(result.count('MATCH '), 13, result)
+        self.assertEqual(result.count('MATCH '), 14, result)
         (self.game / 'AGENTS.md').write_text('Local rules', encoding='utf-8')
         (self.game / 'workflow/design.md').unlink()
         (self.game / 'tools/gameflow.py').write_text('raise RuntimeError()', encoding='utf-8')
@@ -134,6 +134,10 @@ class WorkflowTests(unittest.TestCase):
         del incomplete['additionalDecisions']
         save('planning/tasks', dict(task, review=incomplete))
         self.invoke(self.tool, 'build', failure='review.additionalDecisions')
+        task['state'] = 'review'
+        save('planning/tasks', task)
+        review['seal'] = json.loads(self.invoke(self.tool, 'changes', 'Display'))['seal']
+        task['state'] = 'done'
         save('planning/tasks', task)
         self.assertEqual(plan()['Display']['availability'], 'DONE')
         self.invoke(self.tool, 'check')

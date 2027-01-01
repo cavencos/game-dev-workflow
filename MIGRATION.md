@@ -25,6 +25,16 @@ For older schemas, preserve the current reader and validator until a compatible 
 
 Record a cutover revision and compare IDs, decision versions, pending items, supporting evidence and the exact next action before and after the trial. Preserve the old journal byte for byte with its matching reader. Keep unknowns open. Never backfill `noDecisions`, invented review receipts or fresh approvals for legacy rows. If the local tool cannot distinguish historical evidence from new approvals, keep it in place and port the checks prospectively in a separate branch. Verify one representative change from decision through code, tests and review. Inspect actual behavior for previously undocumented choices. Scope changes require the owner's decision.
 
+### Existing v5 games from the preview
+
+Only use this procedure after owner approval on a verified, isolated copy that still uses the original v5 journal and has no implementation baseline. A v4 or customized project needs its own migration. For a fresh 1.1.0 workspace, `init` already created the baseline. Never reset it.
+
+1. Use the original validator first. Pin a known revision. Inspect actual game files, engine settings, tests, reports and historical tasks against the approved scope. Exclude unfinished work from the cutover. Resolve uncertain evidence with the owner. Never convert an unexplained difference into an accepted change.
+2. Compare the generated instructions and merge local adaptations. Install the matched pair `game-dev/scripts/gameflow.py` and `game-dev/scripts/inventory.py` under the game's `tools/`. Compare `game-dev/references/project.md` with `workflow/project.md`. Check the inventory policy against the project tree, including exclusions and local resources. Reports can be Markdown, plain text or JSON under `reports/`. Test a clean clone so local-only files cannot become dependencies.
+3. Run `python3 -B tools/gameflow.py baseline --revision REVISION` with the verified source identifier. This read-only preview lists the actual input fingerprints, hashes of completed tasks and evidence, and a digest. Check all of them. The revision is a label, so verify the checkout independently. If a prior validator or the preview fails, stop and investigate.
+4. On that same verified copy run `python3 -B tools/gameflow.py baseline --revision REVISION --confirm DIGEST` using the exact preview digest. This writes `workflow/implementation.json` and adds `implementationBase` to the journal. Keep the two files in one commit. No historical review is fabricated. A changed input invalidates the preview. If interrupted after the first write, replay only with the same verified data. A completed baseline cannot be replaced with this command.
+5. Run `build`, `check` and `status` with the new tool. Validate the first new submission using [Implementation integrity](game-dev/references/project.md#implementation-integrity). In a disposable copy modify an accepted source, then restore it and independently replace the review text while retaining both identifiers. Both changes must fail validation and rebuild. Check that the restored state passes, including on a second checkout.
+
 ## 3. Verify and hand off
 
 - Run the game's own validation, build and test commands. Verify that pending work resumes at the same question and historical records remain readable.

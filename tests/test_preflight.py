@@ -37,7 +37,12 @@ class Compatibility(unittest.TestCase):
 
     def test_v5_and_unlinked_history(self):
         self.journal.write_text('{"format":"game-dev/v5","history":[{},{"noDecisions":true}]}')
-        self.assertIn('SCHEMA', self.inspect())
+        result = self.inspect()
+        self.assertIn('SCHEMA', result)
+        self.assertIn('INSPECT', result)
+        self.journal.write_text('{"format":"game-dev/v5","history":[{}],"implementationBase":"digest"}')
+        (self.journal.parent / 'implementation.json').write_text('{}')
+        self.assertIn('BASELINE', self.inspect())
         self.journal.write_text('{"format":"game-dev/v5","history":[{},{"batch":"missing"}]}')
         self.assertIn('INSPECT', self.inspect())
 

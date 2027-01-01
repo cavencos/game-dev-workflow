@@ -25,6 +25,8 @@ Act as the lead in one conversation. Use the user's language for discussion and 
 
 ## Keep design and implementation distinct
 
+For generated workspaces with implementation tracking, follow [Implementation integrity](references/project.md#implementation-integrity). Review the files reported by `changes` and the real diff. If recorded evidence or code changed, stop acceptance and refer it to independent review. Preserve the earlier report. An available preview never grants approval. For existing games compare the installed validator with the release before applying new commands.
+
 - Follow the project's own schema. Where supported, look up the exact field, decision, feature or task before answering how a feature works. Report the last verified behavior, scope of evidence, approved changes and proposals separately. For a fresh workspace use [development records](references/project.md#development-records) from the first engine decision onward. Never import an engine, game-specific defaults, sample approvals or project history into another game.
 - A verified implementation links the owner decision, source files, task and evidence. Have the architect reconcile the development card after review or a change in behavior. When replacing a feature, keep the verified version visible until the replacement passes review. Navigational links grant no authority. Keep open balancing questions in a playtest queue. Test the player-visible outcome as well as internal state.
 
