@@ -102,7 +102,7 @@ class Capture(unittest.TestCase):
         self.cmd('check')
         self.assertIn('docs/decisions/Title.json', self.cmd('status'))
         self.card()
-        self.cmd('build')
+        self.cmd('build',error='Unrecorded definition change')
         self.cmd('check',error='Missing linked architecture or development card · Title')
 
     def test_only_linked_work_can_start(self):
@@ -260,6 +260,74 @@ class Capture(unittest.TestCase):
                  '--summary','Fixture','--next','Check')
         self.cmd('build')
         self.cmd('check')
+
+    def test_receipt_and_source_drift_cannot_be_rebuilt_or_passed_on(self):
+        self.save_choice('Count',0)
+        journal=self.root/'workflow/progress.json'
+        card=self.root/'docs/architecture/Result.json'
+        for path,error in [(journal,'decision receipt'),(card,'Unrecorded')]:
+            before=path.read_bytes()
+            data=json.loads(before)
+            if path==journal:
+                data['reviews']['Revision0']['answer']['authority']='Rewritten'
+            else:
+                data['description']['en']='New behavior'
+            path.write_text(json.dumps(data))
+            for op in ('check','build'):
+                self.cmd(op,error=error)
+            self.cmd('record','--rev','1','--no-decisions','--stage','design','--role','planner',
+                     '--summary','Progress','--next','Continue',error=error)
+            path.write_bytes(before)
+            self.cmd('check')
+
+    def test_partial_response_preserves_every_presented_choice(self):
+        self.choice()
+        others=[self.choice(k) for k in ('Skip','Later','Open')]
+        self.prepare('Partial')
+        self.cmd('resolve','Partial','--approve','Count','--defer','Later','--reject','Skip','--authority','Fixture')
+        self.card()
+        self.cmd(*self.record,'--batch','Partial')
+        self.cmd('build')
+        for path in others:
+            before=path.read_bytes()
+            path.unlink()
+            self.cmd('check',error='Missing or changed presented')
+            path.write_bytes(before)
+        card=json.loads(others[-1].read_bytes())
+        self.write('decisions',**dict(card,status='deferred'))
+        self.cmd('check',error='no recorded outcome')
+        self.write('decisions',**card)
+        self.cmd('check')
+
+    def test_partial_stage_review_must_stay_open(self):
+        self.choice()
+        self.choice('Second')
+        b=self.prepare('End','stage-close')
+        self.review(b)
+        self.cmd('resolve','End','--approve','Count','--authority','Fixture')
+        self.card()
+        self.cmd(*self.record,'--batch','End',error='open choices')
+        self.cmd(*self.record,'--batch','End','--keep-open')
+        self.cmd('build')
+        self.cmd('check')
+        self.assertIn('Second',self.cmd('status'))
+        journal=self.root/'workflow/progress.json'
+        data=json.loads(journal.read_bytes())
+        data['history'][-1]['stageReview']='complete'
+        journal.write_text(json.dumps(data))
+        self.cmd('check',error='decision receipt')
+
+    def test_stage_end_cannot_bypass_an_active_milestone(self):
+        self.write('planning/milestones',id='Round',goal='Show results',features=['Count'],approval='Test')
+        draft=self.prepare('End','stage-close','--empty')
+        self.review(draft)
+        self.cmd(*self.record,'--batch','End',error='active milestone')
+
+    def test_ordinary_summary_cannot_shrink_a_large_task_after_presentation(self):
+        self.choice()
+        self.prepare('First')
+        self.write('planning/tasks',id='Feature',size='large',decisionRefs=['Count'])
+        self.cmd('resolve','First','--defer','Count','--authority','Fixture',error='large')
 
     def test_decision_history_only_on_demand(self):
         self.save_choice('First',0)

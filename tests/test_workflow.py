@@ -48,7 +48,7 @@ class WorkflowTests(unittest.TestCase):
     def test_compare_without_writes(self):
         tool = ROOT / 'compare.py'
         result = self.invoke(tool, str(self.game))
-        self.assertEqual(result.count('MATCH '), 14, result)
+        self.assertEqual(result.count('MATCH '), 15, result)
         (self.game / 'AGENTS.md').write_text('Local rules', encoding='utf-8')
         (self.game / 'workflow/design.md').unlink()
         (self.game / 'tools/gameflow.py').write_text('raise RuntimeError()', encoding='utf-8')
@@ -57,6 +57,24 @@ class WorkflowTests(unittest.TestCase):
         self.assertRegex(result, r'DIFFERENT\s+AGENTS.md')
         self.assertRegex(result, r'MISSING\s+workflow/design.md')
         self.assertEqual(self.files(), before)
+
+    def test_shared_adapter_check_is_read_only_and_detects_drift(self):
+        tool=ROOT/'compare.py'
+        path=self.game/'workflow/upstream.json'
+        data=json.loads(path.read_text(encoding='utf-8'))
+        self.invoke(tool,str(self.game),'--shared')
+        old=self.game/'tools/inventory.py'
+        custom=self.game/'tools/local_adapter_core.py'
+        old.rename(custom)
+        data['shared']['paths']['inventory.py']='tools/local_adapter_core.py'
+        path.write_text(json.dumps(data))
+        self.invoke(tool,str(self.game),'--shared')
+        custom.write_text('raise RuntimeError("do not import target files")')
+        before=self.files()
+        p=subprocess.run([sys.executable,'-B',str(tool),str(self.game),'--shared'],capture_output=True,encoding='utf-8')
+        self.assertEqual(p.returncode,1)
+        self.assertIn('DIFFERENT inventory.py',p.stdout)
+        self.assertEqual(before,self.files())
 
     def test_private_preferences(self):
         tool = self.game / 'tools/preferences.py'
@@ -124,7 +142,11 @@ class WorkflowTests(unittest.TestCase):
         report.write_text('build-1 ' + task['reviewed'], encoding='utf-8')
         review = dict(verdict='accepted', snapshot=task['reviewed'], revision='build-1',
                       implemented=['Score visible'], additionalDecisions=[], deviations=[], ownerQuestions=[], limits=[])
-        task.update(state='done', author='dev', reviewer='qa', evidence=report.name, review=review)
+        task.update(state='review', author='dev', reviewer='qa', evidence=report.name)
+        save('planning/tasks', task)
+        review.update(noNewDecisions='Already approved scope',
+                      submission=json.loads(self.invoke(self.tool, 'submission', 'Display')))
+        task.update(state='done', review=review)
         for key in ('deviations', 'ownerQuestions'):
             save('planning/tasks', dict(task, review=dict(review, **{key: ['Unresolved']})))
             self.invoke(self.tool, 'build', failure='Resolve deviations')

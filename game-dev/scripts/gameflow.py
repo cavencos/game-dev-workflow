@@ -17,7 +17,7 @@ ROLES = {
     "planner": "The lead classifies work by scope, affected systems, changed commitments, cost of reversal and architectural impact. Flag large work in task metadata. Break the authorized outcome into testable English briefs. Check scope, dependencies, affected rules and evidence. Link the decisions needed for each task and check scenario files. Close a task only after independent review with all four lists and no outstanding deviations or owner questions. Return the linked task to the architect for a development card update.",
     "developer": "Implement one ready task inside the permitted files. Run the relevant checks. Report the exact changes, observations, gaps and revision. Report newly discovered decisions before changing the affected behavior. Never approve your own work.",
     "tester": "Derive independent expected behavior from the requirements before examining the implementation. Write only authorized tests and evidence. Report reproduction steps and outcomes.",
-    "reviewer": "For a summary review, independently compare the discussion excerpts and task scope with the frozen list. Report the snapshot, source, short finding and all omissions, additions and ambiguities. Missing source material is a gap. Stay read-only and never approve on behalf of the owner. For implementation review, derive the changed files and effects directly from the baseline and submission, including engine settings, scenes, tests and new files. Compare actual behavior and documentation in both directions. Report each observation with evidence and decision IDs or an internal rationale. Follow Implementation review in workflow/project.md. Return implemented, additionalDecisions, deviations and ownerQuestions, even when empty, with coverage limits and a verdict. Flag unauthorized behavior even when tests pass. Require independent tests on high-risk work. Never review your own work.",
+    "reviewer": "For a summary review, independently compare the discussion excerpts and task scope with the frozen list. Report the snapshot, source, short finding and all omissions, additions and ambiguities. Missing source material is a gap. Stay read-only and never approve on behalf of the owner. For implementation review, derive the changed files and effects directly from the baseline and submission, including engine settings, scenes, tests and new files. Compare actual behavior and documentation in both directions. Use submission TASK_ID before acceptance. Bind each observed effect to a declared test and decision IDs or an internal rationale. Explain an empty additionalDecisions list in noNewDecisions. Follow Implementation review in workflow/project.md. Return implemented, additionalDecisions, deviations and ownerQuestions, even when empty, with coverage limits and a verdict. Flag unauthorized behavior even when tests pass. Require independent tests on high-risk work. Never review your own work.",
 }
 GUIDE = """# Game development workspace
 
@@ -33,6 +33,7 @@ Use the current game files as the source of truth. Speak the owner's language. U
 8. For implementation questions use the Development section and gameflow.py find/show. Include the four lists from Implementation review in workflow/project.md in one concise task summary. Route a clear defect directly to the developer and repeat the independent check. Ask only about outstanding owner choices. Use the code-to-documentation audit in workflow/project.md for every submitted change, affected systems at stage end, initial adoption and full audits on request. Separate actual behavior from owner decisions and drafts. Have the architect update the record after verification. A completed task does not imply milestone acceptance.
 9. Only the lead handles private designer preferences. See workflow/project.md, Private preferences. Consult relevant confirmed preferences when proposing options. Remember explicit requests immediately. Review other candidates together after the task. Never treat a preference as authorization or copy the private record to project outputs.
 10. Read Implementation integrity in workflow/project.md. Stop on unexpected implementation or evidence changes from status, identify the affected task and route to independent review. Use changes to inspect pending files. Mark a reviewed task done only with the exact seal from changes TASK_ID and an affirmative reviewer decision. Preserve old reports. Never regenerate a baseline or a seal to clear a mismatch. Require a clean check before acceptance or publication.
+11. For an accepted review capture the exact submission manifest before sealing. See workflow/project.md. Preserve workflow/upstream.json. Compare with upstream only on an explicit request. Run compare.py GAME --shared from the requested distribution and check the local adapter and tests separately. Never silently refresh a mismatched fingerprint.
 """
 STAMP = "<!-- game-dev generated -->"
 MARK = "game-dev/v5"
@@ -50,6 +51,9 @@ def identifier(key):
 
 def dump(data):
     return json.dumps(data,ensure_ascii=False,allow_nan=False,indent=2,sort_keys=True)+"\n"
+
+def journal_text(data):
+    return dump({k:v for k,v in data.items() if k!="_legacy"})
 
 def read(p):
     def pairs(xs):
@@ -72,13 +76,31 @@ def persist(p,body):
     finally:
         Path(t.name).unlink(missing_ok=True)
 
-@lru_cache(maxsize=1)
-def inventory():
+@lru_cache(maxsize=2)
+def sibling(name):
     # Load the sibling installed by this generator, even when imported as a library.
-    spec=importlib.util.spec_from_file_location("game_inventory",Path(__file__).with_name("inventory.py"))
+    spec=importlib.util.spec_from_file_location("game_"+name,Path(__file__).with_name(name+".py"))
     module=importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+def inventory():
+    return sibling("inventory")
+
+
+policy = sibling("review_policy")
+SHARED = {name: "tools/"+name for name in policy.MODULES}
+UPSTREAM = "workflow/upstream.json"
+
+
+def manifest(shared, legacy=None):
+    info = {"name":"Game Dev Workflow", "url":"https://github.com/cavencos/game-dev-workflow",
+            "version":"1.1.1", "checkPolicy":"explicit-owner-request-only",
+            "shared":{"paths":SHARED, "sha256":shared}}
+    if legacy is not None:
+        info["legacy"]=legacy
+    return info
+
 
 def integrity_hash(value):
     return hashlib.sha256(dump(value).encode("utf-8")).hexdigest()
@@ -93,8 +115,10 @@ def init(root,title):
              "[agents]\nenabled = true\nmax_concurrent_threads_per_session = 3\n",
              "tools/gameflow.py":Path(__file__).read_text(encoding="utf-8"),
              "tools/inventory.py":(home/"scripts/inventory.py").read_text(encoding="utf-8"),
+             "tools/review_policy.py":(home/"scripts/review_policy.py").read_text(encoding="utf-8"),
              "tools/preferences.py":(home/"scripts/preferences.py").read_text(encoding="utf-8"),
              "tools/reader.html":(home/"assets/reader.html").read_text(encoding="utf-8")}
+    outputs[UPSTREAM]=dump(manifest({k:policy.source_digest(home/"scripts"/k) for k in SHARED}))
     for name in ("project","design"):
         outputs["workflow/"+name+".md"]=(home/"references"/(name+".md")).read_text(encoding="utf-8")
     for role,rule in ROLES.items():
@@ -116,7 +140,7 @@ def init(root,title):
     root.mkdir(parents=True,exist_ok=True)
     # Never merge into another workflow. Existing engine files may coexist.
     for rel in ("AGENTS.md","AGENTS.override.md","PROJECT_STATE.md","Start.html","workflow","docs",
-                ".codex","tools/workflow.py","tools/gameflow.py","tools/inventory.py","tools/preferences.py","tools/reader.html"):
+                ".codex","tools/workflow.py","tools/gameflow.py","tools/inventory.py","tools/review_policy.py","tools/preferences.py","tools/reader.html"):
         p=inside(root,rel)
         require(not p.exists(),f"Existing {rel}. Use this project's own workflow.")
     baseline={"origin":"init","files":inventory().scan(root),"historical":{}}
@@ -235,6 +259,8 @@ def decision_index(root,data=None):
         require(status in ("proposed","settled","deferred","rejected","approved"),"Invalid status "+key)
         require(all(valid(d.get(k)) for k in ("outcome","scope","impact")),"Missing outcome, scope or impact "+key)
         strings(d.get("alternatives",[]),key+" alternatives")
+        for task in strings(d.get("taskIds",[]),key+" taskIds"):
+            identifier(task)
         revision=digest({k:v for k,v in d.items() if k not in ("approval","reviewed","status")})
         if status=="approved" and (not valid(d.get("approval")) or d.get("reviewed")!=revision):
             status="needs_confirmation"
@@ -302,6 +328,13 @@ def open_choices(root,topic):
              if d["topic"]==topic and d["status"] in ("proposed","settled")]
     return choices,[{"id":d["id"],"revision":d["revision"]} for d in choices]
 
+def large_scope(root,items):
+    ids={item["id"] for item in items}
+    scoped={task for key,d in catalog(root,"decisions").items() if key in ids for task in d.get("taskIds",[])}
+    return any(t.get("size")=="large" and (t["id"] in scoped or ids.intersection(t.get("decisionRefs",[])))
+               for t in catalog(root,"planning/tasks").values())
+
+
 def present(root,data,args):
     """Prepare a draft. The lead shows it to the owner only after required review."""
     topic=identifier(args.topic)
@@ -310,11 +343,8 @@ def present(root,data,args):
     require(name not in reviews,"Use a new batch ID")
     choices,items=open_choices(root,topic)
     scope=args.scope
-    if scope=="ordinary":
-        ids={item["id"] for item in items}
-        if any(t.get("size")=="large" and ids.intersection(t.get("decisionRefs",[]))
-               for t in catalog(root,"planning/tasks").values()):
-            scope="large"
+    if scope=="ordinary" and large_scope(root,items):
+        scope="large"
     require(choices or (args.empty and scope!="ordinary"),"No open choices for "+topic)
     require(not (args.empty and choices),"Open choices exist: "+topic)
     require(valid(args.author),"Identify the summary author")
@@ -328,7 +358,7 @@ def present(root,data,args):
         if review_required(prior):batch["requested"]=True
         prior["replacedBy"]=name
     reviews[name]=batch
-    persist(inside(root,"workflow/progress.json"),dump(data))
+    persist(inside(root,"workflow/progress.json"),journal_text(data))
     print(dump({"batch":name,"items":choices,"snapshot":snapshot(name,batch),
                 "scope":scope,"reviewRequired":review_required(batch)}))
 
@@ -349,7 +379,7 @@ def review_summary(root,data,args):
     gaps=strings(args.gap,"review gaps")
     batch.setdefault("reports",[]).append({"snapshot":args.snapshot,"reviewer":args.reviewer,
         "source":args.source,"note":args.note,"gaps":gaps})
-    persist(inside(root,"workflow/progress.json"),dump(data))
+    persist(inside(root,"workflow/progress.json"),journal_text(data))
     print("Blocked by summary gaps" if gaps else "Summary checked. No owner approval granted.")
 
 def resolve(root,data,args):
@@ -359,6 +389,7 @@ def resolve(root,data,args):
     require("replacedBy" not in review,"Use the replacement batch")
     verify_summary(name,review)
     if "answer" not in review:
+        require(review["scope"]!="ordinary" or not large_scope(root,review["items"]),"Re-present as large")
         require(open_choices(root,review["topic"])[1]==review["items"],"Choices changed since presentation")
     recorded={h.get("batch") for h in data["history"]}
     for other,r in data["reviews"].items():
@@ -398,9 +429,71 @@ def resolve(root,data,args):
             d.update(reviewed=item["revision"],approval="reviews/"+name)
         edits.append((inside(root,"docs/decisions/"+key+".json"),dump(d)))
     review["answer"]=answer
-    persist(inside(root,"workflow/progress.json"),dump(data))
+    persist(inside(root,"workflow/progress.json"),journal_text(data))
     for path,body in edits:persist(path,body)
     print(dump(answer))
+
+def definitions(root):
+    # Navigation, report links and implementation status can evolve independently.
+    definitions = {"architecture/"+key:integrity_hash(card)
+                   for key,card in catalog(root,"architecture").items()}
+    for key,card in catalog(root,"development").items():
+        if card.get("status") in ("APPROVED","IMPLEMENTED"):
+            definitions["development/"+key]=integrity_hash({k:card.get(k) for k in
+                ("id","name","description","decision","decisionRefs","supersedes")})
+    return definitions
+
+
+def frozen_history(data,count):
+    rows=data["history"][:count]
+    return integrity_hash([rows,{row["batch"]:data["reviews"][row["batch"]] for row in rows if "batch" in row}])
+
+
+def receipt(batch,event):
+    stage=event.get("stageReview")
+    require((stage in ("open","complete")) if batch["scope"]=="stage-close" else "stageReview" not in event,
+            "Incorrect stage review marker")
+    return integrity_hash([batch,event.get("definitions",{}),stage])
+
+
+def record_definitions(root,data,legacy):
+    current=dict(legacy.get("definitions",{}))
+    start=legacy.get("count",1)
+    if legacy:
+        require(start<=len(data["history"]) and frozen_history(data,start)==legacy["history"],
+                "Changed pre-upgrade history")
+    for event in data["history"][start:]:
+        if "batch" in event:
+            batch=data["reviews"][event["batch"]]
+            verify_summary(event["batch"],batch)
+            require(event.get("receipt")==receipt(batch,event),
+                    "Changed or missing decision receipt: "+event["batch"])
+            current.update(event.get("definitions",{}))
+        else:
+            require(not {"stageReview","definitions","receipt"}.intersection(event),"Progress cannot authorize changes")
+    return current
+
+
+def changed_definitions(root,data):
+    prior=record_definitions(root,data,data.get("_legacy",{}))
+    actual=definitions(root)
+    return {k:actual.get(k) for k in sorted(actual.keys() | prior.keys()) if actual.get(k)!=prior.get(k)}
+
+
+def verify_definition_links(root,changes,approved):
+    for path,stamp in changes.items():
+        section,key=path.split("/")
+        card=catalog(root,section).get(key,{})
+        refs={card.get("decision"),*card.get("decisionRefs",[])}
+        require(stamp and refs.intersection(approved),"Unrecorded definition change: "+path)
+
+
+def bind_definitions(root,data,row,batch,reply):
+    changes=changed_definitions(root,dict(data,history=data["history"][:-1]))
+    verify_definition_links(root,changes,reply["approved"])
+    if changes:row["definitions"]=changes
+    row["receipt"]=receipt(batch,row)
+
 
 def coverage(root,data,decisions):
     """Only recorded, current choices with an approved destination authorize work."""
@@ -413,6 +506,8 @@ def coverage(root,data,decisions):
     captured=set()
     errors={}
     recorded=set()
+    dispositions={}
+    presented=set()
     for rev,event in enumerate(data["history"][1:],1):
         batch=event.get("batch")
         if not batch:
@@ -431,6 +526,18 @@ def coverage(root,data,decisions):
         choices={i["id"]:i["revision"] for i in review["items"]}
         keys=strings(reply["approved"]+reply["deferred"]+reply["rejected"],batch,empty=False)
         require(set(keys)<=set(choices),"Unknown response in "+batch)
+        if rev>=data.get("_legacy",{}).get("count",1):
+            require(len(choices)==len(review["items"]),"Repeated decision item in "+batch)
+            presented.update(choices)
+            for key,version in choices.items():
+                item=decisions.get(key,{})
+                if key not in reply["approved"]:
+                    require(item.get("revision")==version and item.get("topic")==review["topic"],
+                            "Missing or changed presented decision: "+key)
+            for state in ("approved","rejected","deferred"):
+                for key in reply[state]:
+                    require(key not in dispositions,"Use a new decision ID after a recorded outcome: "+key)
+                    dispositions[key]=state
         for key in reply["approved"]:
             d=decisions.get(key,{})
             if d.get("status") not in ("approved","superseded") or d.get("revision")!=choices[key] or d.get("approval")!="reviews/"+batch:
@@ -440,6 +547,13 @@ def coverage(root,data,decisions):
             elif not any(section=="architecture" or rev in c.get("decisions",[]) for section,_,c in targets.get(key,[])):
                 errors[key]="Missing linked architecture or development card"
             else:captured.add(key)
+    for key in presented-dispositions.keys():
+        if decisions.get(key,{}).get("status") not in ("settled","proposed"):
+            errors[key]="Presented choice has no recorded outcome"
+    for key,state in dispositions.items():
+        actual=decisions.get(key,{}).get("status")
+        if actual!=state and not (state=="approved" and actual=="superseded"):
+            errors[key]="Missing or changed "+state+" decision"
     for name,r in data.get("reviews",{}).items():
         if "answer" in r and name not in recorded:errors["batch/"+name]="Response awaits recording"
     for key,d in decisions.items():
@@ -456,6 +570,7 @@ def coverage(root,data,decisions):
 def check_coverage(root,data):
     captured,errors=coverage(root,data,decision_index(root,data))
     require(not errors," | ".join(reason+" · "+str(k) for k,reason in errors.items()))
+    require(not changed_definitions(root,data),"Unrecorded architecture or development changes")
     return captured
 
 def decision_scope(decisions,task):
@@ -501,7 +616,7 @@ def included_inputs(root,t,cards,edges,decisions):
         cases[rel]=read(p) if p.suffix.lower()==".json" else p.read_text(encoding="utf-8-sig")
     return deps,linked,cases,decision_scope(decisions,t)
 
-def verify_comparison(root,t,review):
+def verify_comparison(root,t,review,legacy=False):
     """Check declared review coverage. The independent reviewer inspects the actual delta."""
     comparison=review.get("comparison")
     require(isinstance(comparison,dict) and valid(comparison.get("base"))
@@ -510,19 +625,25 @@ def verify_comparison(root,t,review):
     require(files<=set(t["writes"]),"Review found changes beyond the task scope: "+t["id"])
     for path in files:project_path(root,path,existing=False)
     seen=set()
+    by_path={path:[] for path in files}
     observations=comparison.get("observations")
     require(isinstance(observations,list) and observations,"Missing change observations for "+t["id"])
     for obs in observations:
         require(isinstance(obs,dict) and valid(obs.get("check")) and valid(obs.get("effect")),
                 "Document each effect and check for "+t["id"])
         seen.update(strings(obs.get("files"),"observation.files",empty=False))
+        for path in obs["files"]:
+            if path in by_path:by_path[path].append(obs)
         decisions=strings(obs.get("decisionRefs",[]),"observation.decisionRefs")
         internal=valid(obs.get("internalReason"))
         require((bool(decisions)!=internal) and set(decisions)<=set(t["decisionRefs"]),
                 "Link behavior to approved decisions or explain a routine internal change: "+t["id"])
     require(seen==files,"Unreviewed or unlisted files for "+t["id"]+": "+", ".join(sorted(files^seen)))
 
-def verify_review(root,t,signature):
+    if not legacy:
+        policy.validate_effects(t["id"],t["writes"],t["tests"],t["decisionRefs"],review,by_path)
+
+def verify_review(root,t,signature,legacy=False):
     people=[t["author"],t["reviewer"]]
     if t["route"]=="independent":people.append(t["tester"])
     require(all(valid(x) for x in people) and len({x.strip().casefold() for x in people})==len(people),
@@ -541,19 +662,25 @@ def verify_review(root,t,signature):
                 "Review found an unlinked decision in "+t["id"])
         require(not review["deviations"] and not review["ownerQuestions"],
                 "Resolve deviations and owner questions before acceptance: "+t["id"])
-        if t["writes"]:verify_comparison(root,t,review)
+        if t["writes"]:verify_comparison(root,t,review,legacy)
+        elif not legacy:
+            policy.validate_effects(t["id"],[],t["tests"],t["decisionRefs"],review,{})
     strings(review.get("limits"),t["id"]+" review limits")
     report=project_path(root,t["evidence"])
     require(report.suffix.lower() in (".md",".txt",".json") and report.stat().st_size>0,
             "Expected a nonempty review report "+t["id"])
-    body=report.read_text(encoding="utf-8-sig")
-    require(signature in body and review["revision"] in body,
-            "Review evidence must identify the task snapshot and code revision: "+t["id"])
+    policy.validate_report(report,signature,review["revision"],t["id"])
 
 def compile_tasks(root,cards,edges,decisions,data):
     captured,_=coverage(root,data,decisions)
     milestones=catalog(root,"planning/milestones")
     tasks=catalog(root,"planning/tasks")
+    require(data.get("_legacy",{}).get("tasks",{}).keys()<=tasks.keys(),"Missing pre-upgrade task")
+    scoped={}
+    for ref,choice in decisions.items():
+        for key in choice.get("taskIds",[]):
+            require(key in tasks,"Unknown scoped task "+key)
+            scoped.setdefault(key,{})[ref]=choice["status"]
     seen=set()
     out={}
     def walk(key):
@@ -562,6 +689,13 @@ def compile_tasks(root,cards,edges,decisions,data):
         seen.add(key)
         t=tasks[key]
         m=milestones[t["milestone"]]
+        require(t.get("size","ordinary") in ("ordinary","large"),"Invalid task size "+key)
+        require(t["state"] in ("review","done","historical") or "review" not in t,"Unexpected review "+key)
+        require(t["state"] in ("done","historical") or "seal" not in t.get("review",{}),"Premature review seal "+key)
+        legacy=key in data.get("_legacy",{}).get("tasks",{})
+        if legacy:
+            require(t["state"] in ("done","historical") and
+                    task_hash(t)==data["_legacy"]["tasks"][key],"Changed pre-upgrade task "+key)
         for k in ("outcome","feature","excludes","system"):
             require(valid(t[k]),"Missing "+k+" in "+key)
         for k in ("uses","writes","accept","tests","after"):
@@ -574,6 +708,18 @@ def compile_tasks(root,cards,edges,decisions,data):
         deps,linked,cases,scope=included_inputs(root,t,cards,edges,decisions)
         pending={k:d["status"] for k,d in scope.items() if d["status"]!="approved"}
         require(scope,"Missing decisionRefs for "+key)
+        excluded=t.get("excludedDecisions",{})
+        require(isinstance(excluded,dict) and set(excluded)=={ref for ref,status in scoped.get(key,{}).items()
+                if status in ("deferred","rejected")} and all(valid(note) for note in excluded.values()),
+                "Explain how the task excludes deferred or rejected choices: "+key)
+        for ref,status in scoped.get(key,{}).items():
+            if status=="approved":require(ref in scope,"Missing scoped decision "+ref+" for "+key)
+            if status in ("proposed","settled","needs_confirmation"):pending[ref]=status
+        for ref in scope:
+            require(not decisions[ref].get("taskIds") or key in decisions[ref]["taskIds"],
+                    "Task outside decision scope "+ref)
+        if pending and t["state"] in ("working","review"):
+            raise ValueError("Pending decisions for "+key)
         for card in deps.values():
             for ref in [card["decision"]]+card.get("decisionRefs",[]):
                 if ref not in captured:pending[ref]="unrecorded"
@@ -583,7 +729,7 @@ def compile_tasks(root,cards,edges,decisions,data):
         signature=digest([m,relevant,deps,linked,cases,scope,[p["snapshot"] for p in parents]])
         if t["state"]=="historical":
             require(valid(t.get("reviewed")),"Missing historical snapshot: "+key)
-            verify_review(root,t,t["reviewed"])
+            verify_review(root,t,t["reviewed"],legacy)
             state="HISTORICAL"
         elif not valid(m.get("approval")) or t["feature"] not in m["features"]:state="UNAUTHORIZED"
         elif pending:state="AWAITING_DECISION"
@@ -593,16 +739,16 @@ def compile_tasks(root,cards,edges,decisions,data):
         else:
             state={"planned":"READY","working":"IN_PROGRESS","review":"REVIEW","done":"DONE"}[t["state"]]
             if state=="DONE" or (state=="REVIEW" and t.get("review")):
-                verify_review(root,t,signature)
+                verify_review(root,t,signature,legacy)
         seen.remove(key)
         out[key]={"availability":state,"snapshot":signature,"open":unresolved,"pending":pending}
         return out[key]
     for key in tasks:walk(key)
     return tasks,out
 
-def report_hash(root,t):
+def report_hash(root,t,legacy=False):
     report=project_path(root,t["evidence"])
-    require(not inventory().tracked(t["evidence"]),
+    require(not inventory().tracked(t["evidence"]) or (legacy and report.suffix.lower() in (".md",".txt")),
             "Keep evidence separate from game files. Use Markdown or reports/ID.json: "+t["id"])
     return inventory().fingerprint(report)
 
@@ -611,9 +757,11 @@ def task_hash(t):
     review={k:v for k,v in t["review"].items() if k!="seal"}
     return integrity_hash(dict(t,state="done",review=review))
 
-def proof(root,t,order,previous,changes):
-    report=report_hash(root,t)
+def proof(root,t,order,previous,changes,legacy=False):
+    report=report_hash(root,t,legacy)
     body={"order":order,"previous":previous,"report":report,"changes":changes}
+    if not legacy:
+        require(integrity_hash(t["review"].get("submission"))==integrity_hash(body),"Submission changed since review: "+t["id"])
     body["digest"]=integrity_hash([task_hash(t),body])
     return body
 
@@ -629,7 +777,7 @@ def replay_reviews(root,data,tasks,plan):
     accepted=set(history)
     for k,item in history.items():
         t=tasks.get(k)
-        require(t and t["state"] in ("done","historical") and task_hash(t)==item["task"] and report_hash(root,t)==item["report"],
+        require(t and t["state"] in ("done","historical") and task_hash(t)==item["task"] and report_hash(root,t,k in data.get("_legacy",{}).get("tasks",{}))==item["report"],
                 "Historical task or evidence changed: "+k)
     ordered=[]
     active={}
@@ -655,7 +803,7 @@ def replay_reviews(root,data,tasks,plan):
         declared=review.get("comparison",{}).get("files",[])
         require(isinstance(changes,dict) and set(changes)==set(declared) and set(changes)<=set(t["writes"]),
                 "Review coverage differs from sealed changes: "+key)
-        expected=proof(root,t,i,previous,changes)
+        expected=proof(root,t,i,previous,changes,key in data.get("_legacy",{}).get("tasks",{}))
         require(seal.get("report")==expected["report"],"Changed review evidence: "+key+" · "+t["evidence"])
         require(seal==expected,"Changed task, review or receipt chain: "+key)
         for path,change in changes.items():
@@ -671,15 +819,28 @@ def replay_reviews(root,data,tasks,plan):
         accepted.add(key)
         previous=expected["digest"]
     actual=inventory().scan(root)
+    # A nested text report accepted by the prior validator is still bound by
+    # its original task and report hash. Never drop an implementation input.
+    for key in data.get("_legacy",{}).get("tasks",{}):
+        path=tasks[key]["evidence"]
+        if path not in files and Path(path).suffix.lower() in (".md",".txt"):
+            actual.pop(path,None)
     changes={p:{"before":files.get(p),"after":actual.get(p)}
              for p in sorted(actual.keys() | files.keys()) if actual.get(p)!=files.get(p)}
     return changes,active,len(ordered)+1,previous
 
-def inspect_implementation(root,data,tasks,plan,*,strict=False,preview=None):
+def inspect_implementation(root,data,tasks,plan,*,strict=False,preview=None,submission_only=False):
     changes,active,order,previous=replay_reviews(root,data,tasks,plan)
     if preview is not None:
         if not preview:return {"changes":changes}
         t=tasks[identifier(preview)]
+        if submission_only:
+            require(plan[preview]["availability"]=="REVIEW" and "review" not in t,
+                    "Capture an unreviewed submission in review state")
+            require(not set(changes)-set(active),"Unassigned changes")
+            actual={p:change for p,change in changes.items() if active[p]==preview}
+            require(set(actual)==set(t["writes"]),"Changed files must match the exact task scope")
+            return {"order":order,"previous":previous,"report":report_hash(root,t),"changes":actual}
         require(plan[preview]["availability"]=="REVIEW" and t.get("review",{}).get("verdict")=="accepted",
                 "Obtain an independent accepted review for the current snapshot before sealing "+preview)
         require("seal" not in t["review"],"A preview requires an unsealed review: "+preview)
@@ -698,6 +859,36 @@ def inspect_implementation(root,data,tasks,plan,*,strict=False,preview=None):
     pending=set(changes) if strict else set(changes)-set(active)
     require(not pending,"Unreviewed implementation changes: "+", ".join(sorted(pending)))
     return sorted(changes)
+
+def upgrade(root,data,journal,args):
+    """Pin verified v5 history. Never regenerate an inventory or rewrite a review."""
+    target=inside(root,UPSTREAM)
+    require("legacyDigest" not in data and "implementationBase" in data,
+            "Expected an existing v5 baseline without a prior upgrade")
+    count=len(data["history"])
+    require(not any("receipt" in r for r in data["history"]),"Already using current safeguards")
+    recorded={r.get("batch") for r in data["history"]}
+    require(all(k in recorded or "replacedBy" in b for k,b in data.get("reviews",{}).items()),
+            "Finish open batches before upgrading")
+    tasks=catalog(root,"planning/tasks")
+    require(all(t["state"] in ("planned","done","historical") for t in tasks.values()),
+            "Finish pending reviews before upgrading")
+    legacy={"count":count,"history":frozen_history(data,count),"definitions":definitions(root),
+            "tasks":{k:task_hash(t) for k,t in tasks.items() if t["state"]!="planned"}}
+    candidate=manifest(policy.shared_state(root,SHARED),legacy)
+    require(not target.exists() or read(target)==candidate,"Existing workflow metadata. Inspect MIGRATION.md")
+    trial=dict(data,_legacy=legacy)
+    check_coverage(root,trial)
+    compile_all(root,trial,strict=True)
+    token=integrity_hash([candidate,data])
+    if not args.confirm:
+        print(dump({"digest":token,"upstream":candidate}))
+        return
+    require(args.confirm==token,"Changed upgrade preview")
+    if not target.exists():persist(target,dump(candidate))
+    data["legacyDigest"]=integrity_hash(legacy)
+    persist(journal,journal_text(data))
+    print("Verified earlier receipts and preserved the implementation baseline")
 
 def adopt_baseline(root,data,journal,args):
     """Preview a cutover on an existing, separately verified v5 project. Never reseal."""
@@ -727,7 +918,7 @@ def adopt_baseline(root,data,journal,args):
     else:
         persist(target,dump(baseline))
     data["implementationBase"]=token
-    persist(journal,dump(data))
+    persist(journal,journal_text(data))
     print("Recorded verified baseline",args.revision,token)
 
 def handoff(data):
@@ -885,26 +1076,45 @@ def render(root,data,*,strict=False):
             "docs/generated/graph.json":dump(graph), "docs/generated/plan.json":dump({"format":MARK,"tasks":plan}),
             "docs/generated/index.md":"\n".join(lines)+"\n"}
 
+def attach_legacy(root,data):
+    settings=read(inside(root,UPSTREAM))
+    policy.check_shared(root,settings["shared"],SHARED)
+    if "legacy" in settings:
+        require(data.get("legacyDigest")==integrity_hash(settings["legacy"]),"Changed workflow cutover")
+        data["_legacy"]=settings["legacy"]
+    else:
+        require("legacyDigest" not in data,"Missing workflow cutover")
+
+
 def run(root,args):
     journal=inside(root,"workflow/progress.json")
     data=read(journal)
+    require("_legacy" not in data,"Reserved journal metadata")
     previous=handoff(data)
+    if args.cmd!="upgrade":
+        require(inside(root,UPSTREAM).is_file(),"Use MIGRATION.md and upgrade for a verified v5 workspace")
+        attach_legacy(root,data)
     view=inside(root,"PROJECT_STATE.md")
     if args.cmd!="build":
         require(view.read_text(encoding="utf-8")==previous,"State differs. Inspect the journal and view before rebuilding.")
     for ref in (data["history"][-1]["refs"] if args.cmd!="audit" else []):
         require(inside(root,ref).is_file(),"Missing handoff input "+ref)
-    if args.cmd in ("baseline","changes"):
+    if args.cmd=="upgrade":
+        return upgrade(root,data,journal,args)
+    if args.cmd not in ("check","record"):
+        record_definitions(root,data,data.get("_legacy",{}))
+    if args.cmd in ("baseline","changes","submission"):
         if args.cmd=="baseline":
             return adopt_baseline(root,data,journal,args)
         decisions=decision_index(root,data)
         cards,edges,_=compile_cards(root,decisions)
         tasks,plan=compile_tasks(root,cards,edges,decisions,data)
-        print(dump(inspect_implementation(root,data,tasks,plan,preview=args.key)))
+        if args.key:check_coverage(root,data)
+        print(dump(inspect_implementation(root,data,tasks,plan,preview=args.key,submission_only=args.cmd=="submission")))
         return
     if args.cmd=="review-mode":
         data["reviewMode"]=args.mode
-        persist(journal,dump(data))
+        persist(journal,journal_text(data))
         print("Future summary reviews:",args.mode)
         return
     if args.cmd=="review-summary":return review_summary(root,data,args)
@@ -925,6 +1135,8 @@ def run(root,args):
         if (root/"workflow/PENDING.md").exists():print("Read workflow/PENDING.md before proceeding.")
         cards,edges,_=compile_cards(root,current)
         tasks,plan=compile_tasks(root,cards,edges,current,data)
+        changes=changed_definitions(root,data)
+        if changes:print("Unrecorded definitions:",", ".join(changes))
         pending=inspect_implementation(root,data,tasks,plan)
         if pending:print("Pending implementation review:",", ".join(pending))
         return
@@ -953,14 +1165,38 @@ def run(root,args):
                     actual=current.get(key,{})
                     require(actual.get("revision")==frozen[key],"Changed response item: "+key)
                     require(actual.get("status")==state,"Replay resolve "+name+" before closing: "+key)
+            require(batch["scope"]!="ordinary" or not large_scope(root,batch["items"]),"Re-present as large")
+            answered={k for group in ("approved","deferred","rejected") for k in reply.get(group,[])}
+            remaining=[item for item in batch["items"] if item["id"] not in answered]
+            require(remaining==open_choices(root,batch["topic"])[1],"Unanswered choices changed during capture")
             row["batch"]=name
+            if batch["scope"]=="stage-close":
+                row["stageReview"]="open" if args.keep_open else "complete"
+            bind_definitions(root,data,row,batch,reply)
             row["refs"]=list(dict.fromkeys(args.ref+["docs/decisions/"+k+".json" for k in reply["approved"]]))
         else:
             row["noDecisions"]=True
         check_coverage(root,data)
-        compile_all(root,data)
+        stage_review=args.batch and batch["scope"]=="stage-close"
+        require(not args.keep_open or stage_review,"Use --keep-open only for a stage review")
+        closing=stage_review and not args.keep_open
+        _,tasks,plan=compile_all(root,data,strict=bool(closing))
+        if closing:
+            recorded={r.get("batch") for r in data["history"]}
+            opened=any(n not in recorded and "replacedBy" not in b for n,b in data["reviews"].items())
+            milestones={k for k,m in catalog(root,"planning/milestones").items()
+                        if valid(m.get("approval")) and not m.get("closed")}
+            active=next(iter(milestones)) if len(milestones)==1 else None
+            topic=batch["topic"]
+            require(not milestones or topic in milestones,"Select an approved active milestone")
+            policy.validate_closure(topic,active,opened,
+                any(c["status"] in ("proposed","settled") for c in current.values()),
+                [s for s in ("approved","rejected","deferred") for k in reply.get(s,[])])
+            selected=[plan[k]["availability"] for k,t in tasks.items()
+                      if t["milestone"]==topic and t["state"]!="historical"]
+            require((not milestones or selected) and all(t=="DONE" for t in selected),"Unfinished tasks in "+topic)
         new=handoff(data)
-        persist(journal,dump(data))
+        persist(journal,journal_text(data))
         persist(view,new)
         print(new)
         if args.batch:print("Approved items recorded:",len(reply["approved"]))
@@ -996,6 +1232,7 @@ def run(root,args):
         state=plan[args.key]
         print(dump(state))
         require(state["availability"] in ("READY","IN_PROGRESS"),"No active brief")
+        require(not changed_definitions(root,data),"Unrecorded architecture or development changes")
         task=tasks[args.key]
         print(dump({**task,"decisionScope":decision_scope(decisions,task),
                     "boundary":"Preserve behavior outside the approved scope. Return new material choices to the lead."}))
@@ -1005,6 +1242,12 @@ def run(root,args):
         recorded={h.get("batch") for h in data["history"]}
         open_batches=[name for name,r in data.get("reviews",{}).items() if name not in recorded and "replacedBy" not in r]
         print("Recorded approvals:",len(captured),"| Open batches:",", ".join(open_batches) or "none")
+    if args.cmd=="build":
+        # A draft can preview only links to an actual response awaiting capture.
+        recorded={r.get("batch") for r in data["history"]}
+        pending={key for name,b in data.get("reviews",{}).items() if name not in recorded
+                 for key in b.get("answer",{}).get("approved",[])}
+        verify_definition_links(root,changed_definitions(root,data),pending)
     results=render(root,data,strict=args.cmd=="check")
     changes=[]
     for rel,body in results.items():
@@ -1032,6 +1275,8 @@ def main():
     sub=ap.add_subparsers(dest="cmd",required=True)
     sub.add_parser("init").add_argument("--title",required=True)
     for name in ("status","check","build","audit"):sub.add_parser(name)
+    sub.add_parser("submission").add_argument("key")
+    sub.add_parser("upgrade").add_argument("--confirm")
     sub.add_parser("changes").add_argument("key",nargs="?",default="")
     baseline=sub.add_parser("baseline")
     baseline.add_argument("--revision",required=True)
@@ -1041,6 +1286,7 @@ def main():
     search.add_argument("--limit",type=int,choices=range(1,101),default=10)
     for name in ("task","impact","show","summary","history"):sub.add_parser(name).add_argument("key")
     record=sub.add_parser("record")
+    record.add_argument("--keep-open",action="store_true")
     record.add_argument("--rev",type=int,required=True)
     record.add_argument("--role",choices=sorted(ROLES),required=True)
     for name in ("stage","summary","next"):record.add_argument("--"+name,required=True)
@@ -1071,7 +1317,7 @@ def main():
     if args.cmd=="init":
         require(root!=Path(__file__).resolve().parents[1],"Supply an explicit project --root")
         return init(root,args.title)
-    if args.cmd in ("record","build","present","resolve","review-mode","review-summary") or (args.cmd=="baseline" and args.confirm):
+    if args.cmd in ("record","build","present","resolve","review-mode","review-summary") or (args.cmd in ("baseline","upgrade") and args.confirm):
         lock=inside(root,"workflow/.lead.lock")
         with lock.open("x") as f:f.write(str(os.getpid()))
         try:run(root,args)

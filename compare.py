@@ -7,6 +7,9 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / 'game-dev/scripts'))
+import review_policy
+sys.path.pop(0)
 VERSION = (ROOT / 'VERSION').read_text(encoding='utf-8').strip()
 
 
@@ -106,13 +109,45 @@ def compare(project):
             yield state, rel.as_posix()
 
 
+def compare_shared(project):
+    """Compare local copies against the selected distribution without importing game code."""
+    rel = Path("workflow/upstream.json")
+    if inspect_path(project, rel) is not None:
+        raise ValueError("Missing or unsafe workflow/upstream.json")
+    data = json.loads((project / rel).read_text(encoding="utf-8-sig"), object_pairs_hook=unique_keys)
+    if not isinstance(data, dict) or not isinstance(data.get("shared"), dict):
+        raise ValueError("Missing shared module mapping")
+    shared = data["shared"]
+    actual = review_policy.shared_state(project, shared.get("paths"))
+    recorded = shared.get("sha256", {})
+    if not isinstance(recorded, dict):
+        raise ValueError("Invalid shared module digests")
+    ok = True
+    for name in review_policy.MODULES:
+        ref = review_policy.source_digest(ROOT / "game-dev/scripts" / name)
+        equal = actual[name] == ref == recorded.get(name)
+        print("MATCH" if equal else "DIFFERENT", name)
+        ok &= equal
+    if set(recorded) != set(actual):
+        ok = False
+    adopted = data.get("adopted")
+    version = adopted.get("version") if isinstance(adopted, dict) else data.get("version")
+    same = version == VERSION
+    print("MATCH" if same else "DIFFERENT", "workflow version")
+    print("Shared modules only. Check local adapters and run both test suites separately.")
+    return ok and same
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('game', type=Path)
+    parser.add_argument('--shared', action='store_true', help='Fail on a changed shared module or release version')
     args = parser.parse_args()
     print('Reference release', VERSION)
     try:
         project = checked_root(args.game)
+        if args.shared:
+            raise SystemExit(0 if compare_shared(project) else 1)
         for message in preflight(project):
             print(message)
         for state, path in compare(project):

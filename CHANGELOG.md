@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.1 — 2027-01-01
+
+- Include unfamiliar and extensionless inputs by default. Share the scanner with engine adapters. Preserve authored nested build inputs, skip declared private and generated outputs and fingerprint unknown formats byte for byte.
+- Require the exact reviewed scope, a declared test for each effect and a decision link or internal explanation. Bind the report and implementation fingerprints to the independent review before sealing. Reject changes made between review and acceptance.
+- Bind responses, including unanswered choices, and approved definitions to the journal. Check linked large-task scope again before capture. Block stage completion with pending decisions, unapproved scope or incomplete work.
+- Add an offline shared-module manifest, `compare.py GAME --shared` and an explicit, two-step upgrade for verified 1.1.0 workspaces. Keep schema v5 and earlier evidence. Follow [MIGRATION.md](MIGRATION.md) before updating. Roll back the tools and metadata together.
+
 ## 1.1.0 — 2027-01-01
 
 - Verify actual implementation files and the entire review report against the accepted task. Preserve every reviewed change in order, even when a later task edits the same file. A rebuild cannot replace the original evidence.

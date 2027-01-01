@@ -23,10 +23,10 @@ class Effects(unittest.TestCase):
         self.obs = comparison['observations'][0]
         self.review = dict(revision='build-2', snapshot='snapshot', verdict='accepted',
                            implemented=['Score shown'], deviations=[], ownerQuestions=[],
-                           additionalDecisions=[], limits=[], comparison=comparison)
+                           additionalDecisions=[], noNewDecisions="Uses approved behavior", limits=[], comparison=comparison)
         self.task = dict(id='Display', decisionRefs=['ShowScore'], author='Developer', reviewer='QA',
                          state='done', route='standard', evidence='review.md', review=self.review,
-                         writes=['src/results.ts','tests/results.ts'])
+                         tests=[self.obs['check']], writes=['src/results.ts','tests/results.ts'])
         (self.root/'review.md').write_text('build-2 snapshot',encoding='utf-8')
 
     def validate(self):
@@ -36,6 +36,28 @@ class Effects(unittest.TestCase):
         self.validate()
         del self.review['comparison']
         with self.assertRaisesRegex(ValueError,'comparison baseline'):
+            self.validate()
+
+    def test_declared_tests_scope_and_decision_explanation(self):
+        with self.assertRaisesRegex(ValueError,'declared test'):
+            self.task['tests']=['Unrelated test']
+            self.validate()
+        self.task['tests']=[self.obs['check']]
+        self.task['writes'].append('unchanged.cpp')
+        with self.assertRaisesRegex(ValueError,'exact file scope'):
+            self.validate()
+        self.task['writes'].pop()
+        del self.review['noNewDecisions']
+        with self.assertRaisesRegex(ValueError,'explain why'):
+            self.validate()
+        self.review['additionalDecisions']=['Extra']
+        self.task['decisionRefs'].append('Extra')
+        with self.assertRaisesRegex(ValueError,'Missing observation'):
+            self.validate()
+
+    def test_revision_is_a_full_identifier(self):
+        (self.root/'review.md').write_text('build-20 snapshot',encoding='utf-8')
+        with self.assertRaisesRegex(ValueError,'snapshot and code revision'):
             self.validate()
 
     def test_second_effect_in_same_file_needs_authority(self):

@@ -63,7 +63,7 @@ class Integrity(unittest.TestCase):
         revision = 'build-1' if first else 'build-2'
         report = key + '.md'
         (self.root / report).write_bytes(f'{revision} {snapshot}\nAccepted.\n'.encode())
-        observation = dict(files=[SOURCE], check='Inspect radius', effect=task['outcome'])
+        observation = dict(files=[SOURCE], check='Check radius', effect=task['outcome'])
         if first:
             observation['decisionRefs'] = ['Radius']
         else:
@@ -71,8 +71,11 @@ class Integrity(unittest.TestCase):
         comparison = dict(base='build-0' if first else 'build-1', files=[SOURCE], observations=[observation])
         review = dict(verdict='accepted', snapshot=snapshot, revision=revision, comparison=comparison,
                       implemented=[task['outcome']], additionalDecisions=[], deviations=[], ownerQuestions=[],
-                      limits=['Source fixture only'])
-        task.update(state='review', reviewer='QA', evidence=report, review=review)
+                      limits=['Source fixture only'], noNewDecisions='The brief covers the submitted work.')
+        task.update(state='review', reviewer='QA', evidence=report)
+        self.save('planning/tasks', task)
+        review['submission'] = json.loads(self.cmd('submission', key))
+        task['review'] = review
         self.save('planning/tasks', task)
         self.cmd('build')
         self.cmd('check', fail=True)
@@ -94,6 +97,48 @@ class Integrity(unittest.TestCase):
         self.cmd('status', fail=True)
         self.cmd('build', fail=True)
         self.cmd('check', fail=True)
+
+    def test_reviewer_inputs_are_bound_before_the_planner_seals(self):
+        task = self.submit()
+        del task['review']['seal']
+        task['state'] = 'review'
+        self.save('planning/tasks', task)
+        for path in (self.root / SOURCE, self.root / task['evidence']):
+            old = path.read_bytes()
+            path.write_bytes(old+b'changed')
+            self.cmd('changes','Display',fail=True)
+            path.write_bytes(old)
+        self.cmd('changes','Display')
+        task['review']['submission']['order']=True
+        self.save('planning/tasks',task)
+        self.cmd('changes','Display',fail=True)
+
+    def test_preexisting_v5_history_stays_bound_to_the_upgraded_project(self):
+        # Reconstruct the old v5 checkpoint layout without inventing review receipts.
+        journal = self.root/'workflow/progress.json'
+        data=json.loads(journal.read_text(encoding='utf-8'))
+        row=data['history'][1]
+        del row['receipt'], row['definitions']
+        journal.write_text(json.dumps(data))
+        (self.root/'workflow/upstream.json').unlink()
+        base=(self.root/'workflow/implementation.json').read_bytes()
+        self.cmd('check',fail=True)
+        preview=json.loads(self.cmd('upgrade'))
+        self.cmd('upgrade','--confirm','stale',fail=True)
+        self.cmd('upgrade','--confirm',preview['digest'])
+        self.assertEqual((self.root/'workflow/implementation.json').read_bytes(),base)
+        self.cmd('upgrade',fail=True)
+        self.accept(self.submit())
+        data=json.loads(journal.read_text(encoding='utf-8'))
+        data['reviews']['Batch']['answer']['authority']='Altered'
+        journal.write_text(json.dumps(data))
+        self.cmd('check',fail=True)
+
+    def test_early_review_or_seal_is_invalid(self):
+        task=self.submit()
+        for state in ('planned','working','review'):
+            self.save('planning/tasks',dict(task,state=state))
+            self.cmd('build',fail=True)
 
     def test_detect_file_and_report_drift_without_losing_identifiers(self):
         task = self.submit()
