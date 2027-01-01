@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.3 — 2027-01-01
+
+- One explicit workflow update covers the active game and the active game-dev installation. Check each independently against one stable release. A check-only request and a repeated current update make no changes.
+- Add read-only `compare.py GAME --shared --skill INSTALL_DIR` and standalone `--skill INSTALL_DIR`. Compare the complete package, including supporting scripts and references. Keep personal paths out of shared records.
+- Include the same update instructions in the skill and generated workspaces. Keep v5 data and current shared modules unchanged. See [migration and rollback](MIGRATION.md).
+
 ## 1.1.2 — 2027-01-01
 
 - Bind independent stage reviews to the decision receipts, approved definitions, task plans, implementation and evidence seen by the reviewer. Reject stale snapshots at review, before taking a new response and at closure. Keep progress-only notes neutral and replay past approvals against their original evidence.

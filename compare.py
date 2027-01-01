@@ -1,7 +1,10 @@
-"""Compare a game with this release using a disposable reference workspace."""
+"""Compare an existing game, an installed game-dev package, or both with this release."""
 import argparse
+import hashlib
+import re
 import json
 from pathlib import Path
+import stat
 import subprocess
 import sys
 import tempfile
@@ -138,23 +141,119 @@ def compare_shared(project):
     return ok and same
 
 
+def linked(path):
+    info = path.lstat()
+    return stat.S_ISLNK(info.st_mode) or bool(getattr(info, 'st_file_attributes', 0)
+                                             & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+
+def skill_files(root):
+    """Enumerate regular files only. Reject links even when disguised as cache files."""
+    files = {}
+    pending = [root]
+    while pending:
+        for path in pending.pop().iterdir():
+            if linked(path):
+                raise ValueError('Unsafe package link')
+            if path.is_dir():
+                pending.append(path)
+                continue
+            if not path.is_file():
+                raise ValueError('Expected regular package file')
+            if path.name in ('.DS_Store', 'Thumbs.db', 'Desktop.ini'):
+                continue
+            if path.parent.name == '__pycache__' and path.suffix in ('.pyc', '.pyo'):
+                continue
+            files[path.relative_to(root).as_posix()] = path
+    return files
+
+
+def same_skill_file(source, installed):
+    """Only UTF-8 release text can differ by CRLF. Unknown formats stay byte-exact."""
+    expected = source.read_bytes()
+    if installed.stat().st_size > 2 * len(expected):
+        return False
+    actual = installed.read_bytes()
+    if source.suffix.lower() in {'.md', '.py', '.yaml', '.yml', '.svg', '.html', '.txt', '.json'}:
+        if b'\0' not in expected:
+            try:
+                expected.decode('utf-8')
+            except UnicodeDecodeError:
+                return actual == expected
+            return actual.replace(b'\r\n', b'\n') == expected.replace(b'\r\n', b'\n')
+    return actual == expected
+
+
+def compare_skill(installed, managed_icon=None):
+    """Never import target code. Only show package-relative names."""
+    print('Installed game-dev package')
+    source = ROOT / 'game-dev'
+    try:
+        installed = installed.expanduser().absolute()
+        if any(linked(p) for p in (*reversed(installed.parents), installed, source)):
+            raise ValueError('Unsafe package root')
+        if installed.samefile(source):
+            print('INSPECT      Supply an independent installation, not the release source.')
+            return False
+        # Check the directory entry without following a linked manifest.
+        if not any(path.name == 'SKILL.md' for path in installed.iterdir()):
+            print('MISSING      SKILL.md')
+            return False
+        expected, actual = skill_files(source), skill_files(installed)
+        ok = True
+        for name in sorted(expected.keys() | actual.keys()):
+            if name not in actual:
+                state = 'MISSING'
+            elif name not in expected:
+                state = 'EXTRA'
+            elif name == 'assets/icon.svg' and managed_icon:
+                # The host may assign an account-specific icon after saving. Require
+                # its exact independent digest, never a wildcard for arbitrary assets.
+                icon = actual[name]
+                verified = (0 < icon.stat().st_size <= 2_000_000 and
+                            hashlib.sha256(icon.read_bytes()).hexdigest() == managed_icon)
+                state = 'MANAGED' if verified else 'DIFFERENT'
+            else:
+                state = 'MATCH' if same_skill_file(expected[name], actual[name]) else 'DIFFERENT'
+            print(f'{state:<12} {name if name.isprintable() else ascii(name)}')
+            ok &= state in ('MATCH', 'MANAGED')
+        return ok
+    except (OSError, RuntimeError, ValueError):
+        print('INSPECT      Missing, unreadable or unsafe skill root or package entry.')
+        return False
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('game', type=Path)
+    parser.add_argument('game', type=Path, nargs='?')
     parser.add_argument('--shared', action='store_true', help='Fail on a changed shared module or release version')
+    parser.add_argument('--skill', type=Path, metavar='PATH', help='Verify every file in an installed game-dev folder')
+    parser.add_argument('--managed-icon-sha256', metavar='DIGEST',
+                        help='Verify a provider-assigned icon against its independently confirmed SHA-256')
     args = parser.parse_args()
+    if args.managed_icon_sha256 is not None and (
+            args.skill is None or not re.fullmatch('[a-f0-9]{64}', args.managed_icon_sha256)):
+        parser.error('A managed icon requires --skill and its exact lowercase SHA-256.')
+    if args.game is None and (args.shared or args.skill is None):
+        parser.error('Supply a game directory for project comparisons or use --skill PATH alone.')
     print('Reference release', VERSION)
-    try:
-        project = checked_root(args.game)
-        if args.shared:
-            raise SystemExit(0 if compare_shared(project) else 1)
-        for message in preflight(project):
-            print(message)
-        for state, path in compare(project):
-            print(f'{state:<12} {path}')
-    except (OSError, ValueError, subprocess.CalledProcessError) as error:
-        parser.error(str(error))
+    ok = args.skill is None or compare_skill(args.skill, args.managed_icon_sha256)
+    if args.game is not None:
+        try:
+            print('Game workflow')
+            project = checked_root(args.game)
+            if args.shared:
+                ok &= compare_shared(project)
+            else:
+                for message in preflight(project):
+                    print(message)
+                for state, path in compare(project):
+                    print(f'{state:<12} {path}')
+        except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError):
+            print('INSPECT      Check the game root, workflow metadata and module paths.')
+            ok = False
     print('No changes applied. Inspect differences with MIGRATION.md.')
+    raise SystemExit(0 if ok else 1)
 
 
 if __name__ == '__main__':

@@ -45,10 +45,26 @@ class WorkflowTests(unittest.TestCase):
     def files(self):
         return {p.relative_to(self.game): p.read_bytes() for p in self.game.rglob('*') if p.is_file()}
 
+    def test_both_entry_points_reach_the_same_update_procedure(self):
+        ref = ROOT / 'game-dev/references/updates.md'
+        guide = (self.game / 'workflow/UPDATES.md').read_bytes()
+        self.assertEqual(guide.replace(b'\r\n', b'\n'), ref.read_bytes().replace(b'\r\n', b'\n'))
+        config = json.loads((self.game / 'workflow/upstream.json').read_bytes())
+        self.assertEqual(config['version'], (ROOT / 'VERSION').read_text().strip())
+        self.assertEqual(config['updateTargets'], ['project', 'game-dev'])
+        self.assertNotEqual(config['checkRequest'], config['updateRequest'])
+        for path, target in [(self.game / 'AGENTS.md', 'workflow/UPDATES.md'),
+                             (ROOT / 'game-dev/SKILL.md', 'references/updates.md')]:
+            text = path.read_text(encoding='utf-8')
+            self.assertIn(config['updateRequest'], text)
+            self.assertIn(config['checkRequest'], text)
+            self.assertIn(target, text)
+        self.assertIn(b'--shared --skill', guide)
+
     def test_compare_without_writes(self):
         tool = ROOT / 'compare.py'
         result = self.invoke(tool, str(self.game))
-        self.assertEqual(result.count('MATCH '), 16, result)
+        self.assertEqual(result.count('MATCH '), 17, result)
         (self.game / '.gitattributes').write_text('*.asset -text\n', encoding='utf-8')
         (self.game / 'AGENTS.md').write_text('Local rules', encoding='utf-8')
         (self.game / 'workflow/design.md').unlink()

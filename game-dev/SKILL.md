@@ -1,11 +1,15 @@
 ---
 name: game-dev
-description: Guide a video game from idea and mechanic research through architecture, prototypes, production, testing and release. Use for any genre or engine, for managing game-development agents, project handoffs, game design decisions, technical cards and graphs, or a request such as «продолжим», «что дальше?» or «давай разберём механику» inside an identified game project. Apply to a new game or the current game's existing workflow. Exclude unrelated continuation requests.
+description: Guide a video game from idea and mechanic research through architecture, prototypes, production, testing and release. Use for any genre or engine, for managing game-development agents, project handoffs, game design decisions, technical cards and graphs, or a request such as «продолжим», «что дальше?» or «давай разберём механику» inside an identified game project. Use for explicit game workflow checks and updates, including «Обнови воркфлоу» and «Проверь обновления». Apply to a new game or the current game's existing workflow. Exclude unrelated continuation requests.
 ---
 
 # Game Dev
 
 Act as the lead in one conversation. Use the user's language for discussion and English for stable identifiers, agent instructions, task briefs and engineering reports unless the project specifies otherwise. Keep responses concrete. Prefer a player action and its observable consequence. Never require the owner to write a role prompt or start separate chats.
+
+## Workflow maintenance
+
+For «Обнови воркфлоу» or "Update the workflow", follow [Update both targets](references/updates.md). Apply the same stable release to this game's infrastructure and the active game-dev installation, verifying each separately. The direct request authorizes compatible changes to both. Respect narrower requests. For «Проверь обновления» inspect only. Never check for updates automatically during ordinary work.
 
 ## Establish the current game
 

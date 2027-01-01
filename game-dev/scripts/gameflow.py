@@ -34,6 +34,7 @@ Use the current game files as the source of truth. Speak the owner's language. U
 9. Only the lead handles private designer preferences. See workflow/project.md, Private preferences. Consult relevant confirmed preferences when proposing options. Remember explicit requests immediately. Review other candidates together after the task. Never treat a preference as authorization or copy the private record to project outputs.
 10. Read Implementation integrity in workflow/project.md. Stop on unexpected implementation or evidence changes from status, identify the affected task and route to independent review. Use changes to inspect pending files. Mark a reviewed task done only with the exact seal from changes TASK_ID and an affirmative reviewer decision. Preserve old reports. Never regenerate a baseline or a seal to clear a mismatch. Require a clean check before acceptance or publication.
 11. For an accepted review capture the exact submission manifest before sealing. See workflow/project.md. Preserve workflow/upstream.json. Compare with upstream only on an explicit request. Run compare.py GAME --shared from the requested distribution and check the local adapter and tests separately. Never silently refresh a mismatched fingerprint.
+12. For «Обнови воркфлоу» or "Update the workflow" follow [the update procedure](workflow/UPDATES.md). Apply compatible changes to both this project and the active game-dev installation. Verify both even when the game already matches. «Проверь обновления» is read-only. Never start an update during normal continuation.
 """
 STAMP = "<!-- game-dev generated -->"
 MARK = "game-dev/v5"
@@ -95,7 +96,9 @@ UPSTREAM = "workflow/upstream.json"
 
 def manifest(shared, legacy=None):
     info = {"name":"Game Dev Workflow", "url":"https://github.com/cavencos/game-dev-workflow",
-            "version":"1.1.2", "checkPolicy":"explicit-owner-request-only",
+            "version":"1.1.3", "checkPolicy":"explicit-owner-request-only",
+            "channel":"stable", "checkRequest":"Проверь обновления", "updateRequest":"Обнови воркфлоу",
+            "updateTargets":["project","game-dev"], "migrationPolicy":"explicit-compatible-update",
             "shared":{"paths":SHARED, "sha256":shared}}
     if legacy is not None:
         info["legacy"]=legacy
@@ -119,6 +122,7 @@ def init(root,title):
              "tools/preferences.py":(home/"scripts/preferences.py").read_text(encoding="utf-8"),
              "tools/reader.html":(home/"assets/reader.html").read_text(encoding="utf-8")}
     outputs[UPSTREAM]=dump(manifest({k:policy.source_digest(home/"scripts"/k) for k in SHARED}))
+    outputs["workflow/UPDATES.md"]=(home/"references/updates.md").read_text(encoding="utf-8")
     for name in ("project","design"):
         outputs["workflow/"+name+".md"]=(home/"references"/(name+".md")).read_text(encoding="utf-8")
     for role,rule in ROLES.items():

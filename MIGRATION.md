@@ -1,13 +1,13 @@
 # Adopting a workflow release in an existing game
 
-Use this guide as the infrastructure or lead agent. Keep this repository and the game in separate directories. Fresh projects use `game-dev/v5`. This release provides a read-only preflight and a manual adoption process. There is no automatic conversion.
+Use this guide as the infrastructure or lead agent. Keep this repository and the game in separate directories. Fresh projects use `game-dev/v5`. For a combined request follow [Update both targets](game-dev/references/updates.md). The lead performs a read-only preflight and applies compatible changes when requested. A check alone never authorizes edits.
 
 ## 1. Audit without editing
 
 1. Read the game's instructions, current checkpoint, pending work and local tooling. Identify the current workspace format from its own sources. Record the release tag or commit you are comparing against. Keep the game owner's instructions authoritative.
 2. Run `python3 -B compare.py "/path/to/game"` from the workflow checkout. This inspects the journal marker and checkpoint links, warns about common custom entry points and compares the files normally supplied by the generator. Exit code zero means the comparison ran. It does not certify compatibility. Inspect local equivalents, especially for customized projects. A different file can be a deliberate improvement. An absent path can have an equivalent elsewhere.
 3. Check one real task end to end against the [records and review guide](game-dev/references/project.md). Compare decision scope, retained approvals, dependencies, independent tests, review evidence, private preference isolation, generated views and next-session handoff. Preserve project-specific rules and local extensions.
-4. Present one numbered migration plan in the owner's language. Identify what already works, missing behavior, conflicts, affected files, tests and a rollback point. If no changes are needed, stop. Wait for explicit approval of the proposed scope.
+4. Present one numbered migration plan in the owner's language. Identify what already works, missing behavior, conflicts, affected files, tests and a rollback point. If no changes are needed, stop. A direct update request already authorizes compatible changes to the requested targets. Continue in the same turn. Ask only for an unresolved scope change or conflict. For a check-only request stop after reporting.
 
 ### Interpret the preflight
 
@@ -24,6 +24,13 @@ Protect existing work and choose a reversible branch or baseline. Reuse local eq
 For older schemas, preserve the current reader and validator until a compatible migration is tested. Never change just the format tag. Preserve IDs, evidence, approval history and accepted game behavior. If a past record lacks evidence, keep its historical status and identify the gap. Never manufacture a historical sign-off. Apply stricter checks to new work. Test on a copy before migrating live data.
 
 Record a cutover revision and compare IDs, decision versions, pending items, supporting evidence and the exact next action before and after the trial. Preserve the old journal byte for byte with its matching reader. Keep unknowns open. Never backfill `noDecisions`, invented review receipts or fresh approvals for legacy rows. If the local tool cannot distinguish historical evidence from new approvals, keep it in place and port the checks prospectively in a separate branch. Verify one representative change from decision through code, tests and review. Inspect actual behavior for previously undocumented choices. Scope changes require the owner's decision.
+
+### From 1.1.2 to 1.1.3
+
+1. Confirm the prior state with the old validator. Keep a recoverable original. Inspect the active skill separately even when another device already updated the game.
+2. For a standard generated v5 game merge the new `game-dev/scripts/gameflow.py` into `tools/gameflow.py`, the update instruction from its GUIDE into `AGENTS.md`, and `game-dev/references/updates.md` into `workflow/UPDATES.md`. In `workflow/upstream.json` set `version` to `1.1.3`, store the full verified commit as `commit` and the adoption date as `migrationDate` (YYYY-MM-DD), and merge the channel, checkRequest, updateRequest, updateTargets and migrationPolicy fields from the new generator's manifest. Preserve shared hashes and any legacy fields. Do not initialize the game, change its baseline, or run the 1.1.0 upgrade.
+3. For an adapter keep its entry points and use its native adoption record. Apply the same two-target instructions and check the active milestone and exact next action. Run the existing validators. For older versions first follow the applicable migration below using the matching releases. Never silently reclassify the journal.
+4. Save the complete package through the active installation method. Verify against the pinned source with `python3 -B compare.py GAME --shared --skill INSTALL_DIR` where available. Also run `python3 -B -m unittest discover -s tests -v` in the release and the relevant project tests. Verify the handoff and a fresh disposable workspace. Keep a skill-only run out of game history. If a target fails, restore affected files from its verified pre-update copy and keep unrelated edits intact. Report each target separately.
 
 ### From 1.1.1 to 1.1.2
 
