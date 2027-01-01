@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.2 — 2027-01-01
+
+- Bind independent stage reviews to the decision receipts, approved definitions, task plans, implementation and evidence seen by the reviewer. Reject stale snapshots at review, before taking a new response and at closure. Keep progress-only notes neutral and replay past approvals against their original evidence.
+- Preserve saved answers through an open checkpoint. Refresh a stale pending review without deleting the first report. An unresolved gap still requires a replacement batch.
+- Generate Git attributes for new workspaces without an existing policy. Keep unknown and extensionless inputs byte-exact across checkouts. Normalize recognized text to LF. Preserve existing project rules and LFS filters.
+- Cover both changes with CLI regressions and a real Git clone using Windows checkout settings. V5 history and inventory identities stay intact. See [migration and rollback](MIGRATION.md).
+
 ## 1.1.1 — 2027-01-01
 
 - Include unfamiliar and extensionless inputs by default. Share the scanner with engine adapters. Preserve authored nested build inputs, skip declared private and generated outputs and fingerprint unknown formats byte for byte.

@@ -236,6 +236,93 @@ class Capture(unittest.TestCase):
         self.assertIn('Recorded approvals: 0',self.cmd('check'))
         self.assertEqual(list((self.root/'docs/decisions').glob('*.json')),[])
 
+    def test_another_topic_invalidates_stage_review_until_rechecked(self):
+        closing = self.prepare('End', 'stage-close', '--empty')
+        self.review(closing)
+        self.write('decisions', id='Next', topic='Round', outcome='Offer another round',
+                   scope='Round', impact='Display')
+        self.cmd('present', 'Round', 'New', '--scope', 'ordinary')
+        self.cmd('resolve', 'New', '--approve', 'Next', '--authority', 'Fixture')
+        self.write('architecture', id='Round', name=self.labels, description=self.labels,
+                   kind='system', decision='Next')
+        self.cmd(*self.record, '--batch', 'New')
+        close = self.record.copy()
+        close[2] = '1'
+        journal = self.root / 'workflow/progress.json'
+        before = journal.read_bytes()
+        self.cmd(*close, '--batch', 'End', error='Stale stage review')
+        self.assertEqual(journal.read_bytes(), before)
+        # A reviewer must use the current snapshot, even for an empty stage summary.
+        current = self.cmd('status').split('Unfinished batch End ', 1)[1].split()[0]
+        self.assertNotEqual(current, closing['snapshot'])
+        self.review(dict(closing, snapshot=current), reviewer='SecondReviewer')
+        self.cmd(*close, '--batch', 'End')
+        self.assertEqual(json.loads(journal.read_bytes())['history'][-1]['stageReview'], 'complete')
+        # Later work must not invalidate the historical review.
+        self.save_choice('Count', 2)
+
+    def test_task_input_change_blocks_review_and_response_before_writing(self):
+        self.choice()
+        batch = self.prepare('End', 'stage-close')
+        milestone = self.write('planning/milestones', id='Result', goal='Show results',
+                               features=['Count'], approval='Fixture')
+        self.review(batch, error='snapshot mismatch')
+        milestone.unlink()
+        self.review(batch)
+        self.write('planning/milestones', id='Result', goal='New goal',
+                   features=['Count'], approval='Fixture')
+        journal = self.root / 'workflow/progress.json'
+        before = journal.read_bytes()
+        self.cmd('resolve', 'End', '--approve', 'Count', '--authority', 'Fixture', error='Stale stage review')
+        self.assertEqual(journal.read_bytes(), before)
+
+    def test_progress_alone_does_not_invalidate_stage_review(self):
+        closing = self.prepare('End', 'stage-close', '--empty')
+        self.review(closing)
+        self.cmd('record', '--rev', '0', '--stage', 'design', '--role', 'architect',
+                 '--summary', 'Progress note', '--next', 'Continue', '--no-decisions')
+        close = self.record.copy()
+        close[2] = '1'
+        self.cmd(*close, '--batch', 'End')
+        self.cmd('build')
+        self.cmd('check')
+
+    def test_record_the_answer_before_a_fresh_review_of_new_definitions(self):
+        self.choice()
+        stage = self.prepare('Decide', 'stage-close')
+        self.review(stage)
+        self.cmd('resolve', 'Decide', '--approve', 'Count', '--authority', 'Fixture')
+        self.card()
+        self.cmd(*self.record, '--batch', 'Decide', error='Stale stage review')
+        self.cmd(*self.record, '--batch', 'Decide', '--keep-open')
+        self.cmd('build')
+        self.assertIn('Recorded approvals: 1', self.cmd('check'))
+        self.review(self.prepare('End', 'stage-close', '--empty'))
+        close = self.record.copy()
+        close[2] = '1'
+        self.cmd(*close, '--batch', 'End')
+        self.cmd('build')
+        self.cmd('check')
+        rows = json.loads((self.root / 'workflow/progress.json').read_bytes())['history']
+        self.assertEqual([row['stageReview'] for row in rows[-2:]], ['open', 'complete'])
+
+    def test_unfinished_legacy_stage_review_needs_a_current_snapshot(self):
+        journal = self.root / 'workflow/progress.json'
+        data = json.loads(journal.read_bytes())
+        # Captured from a 1.1.1 project. Its snapshot covered the empty summary only.
+        data.setdefault('reviews', {})['End'] = dict(
+            author='lead', items=[], mode='selective', requested=False, scope='stage-close',
+            topic='Result', reports=[dict(gaps=[], note='Compared the scope and choices.',
+                                         reviewer='Independent', snapshot='0150910cb777b892d362',
+                                         source='Discussion fixture, turns 1-3')])
+        journal.write_text(json.dumps(data), encoding='utf-8')
+        self.cmd(*self.record, '--batch', 'End', error='Stale stage review')
+        current = self.cmd('status').split('Unfinished batch End ', 1)[1].split()[0]
+        self.review(dict(batch='End', snapshot=current), reviewer='SecondReviewer')
+        self.cmd(*self.record, '--batch', 'End')
+        self.cmd('build')
+        self.cmd('check')
+
     def test_material_omissions_invalidate_review_before_owner_response(self):
         self.choice()
         batch=self.prepare('One','stage-close')

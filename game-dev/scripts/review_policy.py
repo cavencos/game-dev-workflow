@@ -1,5 +1,6 @@
 """Portable acceptance rules. Keep this file unchanged in project adapters."""
 import hashlib
+import json
 import re
 from pathlib import Path, PurePosixPath
 
@@ -47,6 +48,20 @@ def validate_report(path, snapshot, revision, key):
         return text(value) and re.search(r"(?<![\w-])" + re.escape(value) + r"(?![\w-])", body)
     require(mentions(snapshot) and mentions(revision),
             "Review evidence must identify the task snapshot and code revision: " + key)
+
+
+def stage_inputs(rows, definitions, plan, files, evidence):
+    """Fingerprint the reviewed work, excluding notes, generated views and the pending response."""
+    receipts = [(row["batch"], row.get("receipt")) for row in rows if "batch" in row]
+    payload = ["stage-inputs-v1", receipts, definitions, plan, files, evidence]
+    body = json.dumps(payload, sort_keys=True, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+
+def require_fresh(report, current, recovery):
+    # Old reports can be replayed as history but cannot authorize a new closure.
+    require(report.get("stageInputs") == current,
+            "Stale stage review. " + recovery + " Review the current snapshot before closing.")
 
 
 def validate_closure(topic, active, open_batches, open_choices, outcomes):

@@ -95,7 +95,7 @@ UPSTREAM = "workflow/upstream.json"
 
 def manifest(shared, legacy=None):
     info = {"name":"Game Dev Workflow", "url":"https://github.com/cavencos/game-dev-workflow",
-            "version":"1.1.1", "checkPolicy":"explicit-owner-request-only",
+            "version":"1.1.2", "checkPolicy":"explicit-owner-request-only",
             "shared":{"paths":SHARED, "sha256":shared}}
     if legacy is not None:
         info["legacy"]=legacy
@@ -143,7 +143,19 @@ def init(root,title):
                 ".codex","tools/workflow.py","tools/gameflow.py","tools/inventory.py","tools/review_policy.py","tools/preferences.py","tools/reader.html"):
         p=inside(root,rel)
         require(not p.exists(),f"Existing {rel}. Use this project's own workflow.")
-    baseline={"origin":"init","files":inventory().scan(root),"historical":{}}
+    scanner=inventory()
+    attributes=inside(root,".gitattributes")
+    if not attributes.exists():
+        # Match the inventory's byte-exact default. Git must never convert
+        # unfamiliar inputs, even when their bytes look like ordinary text.
+        patterns={"*"+suffix for suffix in scanner._TEXT}
+        patterns.update(name for name in scanner._TEXT_NAMES if "." not in name)
+        patterns.update(name.capitalize() for name in scanner._TEXT_NAMES if "." not in name)
+        outputs[".gitattributes"]=(
+            "# Keep binary and unfamiliar inputs byte-exact across checkouts.\n"
+            "* -text\n.gitattributes text eol=lf\n"
+            +"".join(f"{pattern} text=auto eol=lf\n" for pattern in sorted(patterns)))
+    baseline={"origin":"init","files":scanner.scan(root),"historical":{}}
     journal["implementationBase"]=integrity_hash(baseline)
     outputs[BASELINE]=dump(baseline)
     outputs["workflow/progress.json"]=dump(journal)
@@ -309,15 +321,29 @@ def review_required(batch):
             "Invalid summary review settings")
     return batch["scope"]!="ordinary" or batch["mode"]=="all" or batch["requested"]
 
-def snapshot(name,batch):
-    return digest([name]+[batch[k] for k in ("topic","items","scope","mode","requested","author")])
+def stage_inputs(root,data):
+    tasks=catalog(root,"planning/tasks")
+    plan=[catalog(root,"planning/milestones"),tasks]
+    evidence={}
+    for key,task in tasks.items():
+        if task.get("evidence"):
+            path=project_path(root,task["evidence"],existing=False)
+            evidence[key]=inventory().fingerprint(path) if path.is_file() else None
+    return policy.stage_inputs(data["history"],definitions(root),plan,inventory().scan(root),evidence)
+
+def snapshot(name,batch,inputs=None):
+    parts=[name]+[batch[k] for k in ("topic","items","scope","mode","requested","author")]
+    return digest(parts if inputs is None else parts+[inputs])
+
+def current_snapshot(root,data,name,batch):
+    return snapshot(name,batch,stage_inputs(root,data) if batch["scope"]=="stage-close" else None)
 
 def verify_summary(name,batch):
     if not review_required(batch):return
     reports=batch.get("reports",[])
     require(reports,"Independent summary review required: "+name)
     report=reports[-1]
-    require(report["snapshot"]==snapshot(name,batch),"Review snapshot mismatch: "+name)
+    require(report["snapshot"]==snapshot(name,batch,report.get("stageInputs")),"Review snapshot mismatch: "+name)
     require(valid(report["source"]) and valid(report["note"]) and valid(report["reviewer"]) and
             batch["author"].strip().casefold()!=report["reviewer"].strip().casefold(),
             "Independent reviewer and discussion source required: "+name)
@@ -357,9 +383,10 @@ def present(root,data,args):
         prior=reviews[args.replaces]
         if review_required(prior):batch["requested"]=True
         prior["replacedBy"]=name
+    stamp=current_snapshot(root,data,name,batch)
     reviews[name]=batch
     persist(inside(root,"workflow/progress.json"),journal_text(data))
-    print(dump({"batch":name,"items":choices,"snapshot":snapshot(name,batch),
+    print(dump({"batch":name,"items":choices,"snapshot":stamp,
                 "scope":scope,"reviewRequired":review_required(batch)}))
 
 def review_summary(root,data,args):
@@ -369,7 +396,8 @@ def review_summary(root,data,args):
     require("answer" not in batch and "replacedBy" not in batch and
             not any(h.get("batch")==name for h in data["history"]),"Batch is closed")
     require(review_required(batch),"Request review when preparing the batch")
-    require(args.snapshot==snapshot(name,batch),"Review snapshot mismatch: "+name)
+    context={"stageInputs":stage_inputs(root,data)} if batch["scope"]=="stage-close" else {}
+    require(args.snapshot==snapshot(name,batch,context.get("stageInputs")),"Review snapshot mismatch: "+name)
     require(open_choices(root,batch["topic"])[1]==batch["items"],"Choices changed. Prepare a new batch.")
     require(not any(r["gaps"] for r in batch.get("reports",[])),
             "A review found gaps. Prepare a replacement batch with --replaces "+name)
@@ -378,7 +406,7 @@ def review_summary(root,data,args):
     require(valid(args.source) and valid(args.note),"Identify the discussion source and review result")
     gaps=strings(args.gap,"review gaps")
     batch.setdefault("reports",[]).append({"snapshot":args.snapshot,"reviewer":args.reviewer,
-        "source":args.source,"note":args.note,"gaps":gaps})
+        "source":args.source,"note":args.note,"gaps":gaps,**context})
     persist(inside(root,"workflow/progress.json"),journal_text(data))
     print("Blocked by summary gaps" if gaps else "Summary checked. No owner approval granted.")
 
@@ -391,6 +419,8 @@ def resolve(root,data,args):
     if "answer" not in review:
         require(review["scope"]!="ordinary" or not large_scope(root,review["items"]),"Re-present as large")
         require(open_choices(root,review["topic"])[1]==review["items"],"Choices changed since presentation")
+        if review["scope"]=="stage-close":
+            policy.require_fresh(review["reports"][-1],stage_inputs(root,data),"Use status and review-summary.")
     recorded={h.get("batch") for h in data["history"]}
     for other,r in data["reviews"].items():
         if other!=name and other not in recorded and "answer" in r:
@@ -1126,7 +1156,7 @@ def run(root,args):
         current=decision_index(root)
         for name,r in data.get("reviews",{}).items():
             if "replacedBy" not in r and not any(row.get("batch")==name for row in data["history"]):
-                print("Unfinished batch",name,snapshot(name,r),dump(r))
+                print("Unfinished batch",name,current_snapshot(root,data,name,r),dump(r))
                 if review_required(r) and not r.get("reports"):print("Independent summary review pending")
         drafts=[key for key,d in current.items() if d["status"] in ("proposed","settled")]
         if drafts:print("Unresolved choices:",", ".join(drafts))
@@ -1192,6 +1222,10 @@ def run(root,args):
             policy.validate_closure(topic,active,opened,
                 any(c["status"] in ("proposed","settled") for c in current.values()),
                 [s for s in ("approved","rejected","deferred") for k in reply.get(s,[])])
+            # Exclude the prospective receipt. Saving a response with --keep-open remains safe.
+            prior=dict(data,history=data["history"][:-1])
+            policy.require_fresh(batch["reports"][-1],stage_inputs(root,prior),
+                "Use status and review-summary. For a saved answer, record --keep-open and present a new stage review.")
             selected=[plan[k]["availability"] for k,t in tasks.items()
                       if t["milestone"]==topic and t["state"]!="historical"]
             require((not milestones or selected) and all(t=="DONE" for t in selected),"Unfinished tasks in "+topic)

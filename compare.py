@@ -94,7 +94,7 @@ def compare(project):
         for path in sorted(reference.rglob('*')):
             rel = path.relative_to(reference)
             if not path.is_file() or not (
-                rel.as_posix() == 'AGENTS.md' or rel.parts[0] in ('tools', '.codex')
+                rel.as_posix() in ('AGENTS.md', '.gitattributes') or rel.parts[0] in ('tools', '.codex')
                 or rel.parts[0] == 'workflow' and rel.suffix == '.md'
             ):
                 continue

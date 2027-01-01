@@ -85,6 +85,17 @@ The lead determines the scope from the extent of change, affected systems, prior
 
 The tool checks the recorded identities, coverage report and item revisions. It cannot verify the independence of the people or agents behind those identities, read missing messages or judge the meaning of the excerpt.
 
+### Refreshing a stage review
+
+A stage snapshot covers recorded decision receipts across topics, approved definitions, planning inputs, implementation files and review evidence. Progress-only notes and generated views do not change it. Historical reviews retain their recorded inputs. Never edit a report or an owner answer to refresh a review.
+
+- If inputs change before review or before a new response, use `status` to obtain the current snapshot. Give the updated inputs and snapshot to an independent reviewer. For an unchanged set of proposals with no prior gaps, record the new result using `review-summary` on the same pending batch. For changed proposals or gaps use `present ... --replaces OLD`.
+- If a response was saved before a change, preserve it with `record --batch BATCH --keep-open` and the normal checkpoint flags. Complete any required links. Use a fresh stage batch to review the resulting work before closure. Use `--empty` only when there are no new choices. Confirm that the owner's authorized scope still applies.
+
+### Checkout policy
+
+In a new workspace without a root `.gitattributes`, the generator writes Git rules for recognized text formats and preserves all other inputs byte for byte. Commit these rules with the baseline. Retain custom policies and LFS filters. Test both a fresh clone and a real edit with `changes` and `check`. Never alter a baseline to hide an unexpected checkout difference.
+
 ## Private preferences
 
 The lead alone handles preferences. Keep them separate from game decisions, tests, task signatures, agent briefs, the journal, map, exports and shared folders. Prefer the project's existing private mechanism. In a new workspace use `python3 -B tools/preferences.py`. In an existing game without a private mechanism the lead can use the installed helper `python3 -B "<skill>/scripts/preferences.py" --root "<actual project>"` without installing files. Use the actual project root consistently.

@@ -98,6 +98,24 @@ class Integrity(unittest.TestCase):
         self.cmd('build', fail=True)
         self.cmd('check', fail=True)
 
+    def test_reviewed_code_change_still_requires_fresh_stage_review(self):
+        self.accept(self.submit())
+        batch = json.loads(self.cmd('present', 'Demo', 'End', '--scope', 'stage-close', '--empty'))
+        review = ('review-summary', 'End', '--reviewer', 'Independent', '--source', 'Fixture tasks',
+                  '--note', 'Compared the completed work', '--snapshot')
+        self.cmd(*review, batch['snapshot'])
+        # Both tasks have valid independent implementation reviews and no new decisions.
+        self.accept(self.submit('Rename'))
+        close = ('record', '--rev', '1', '--stage', 'design', '--role', 'architect',
+                 '--summary', 'Check completed work', '--next', 'Continue', '--batch', 'End')
+        self.cmd(*close, fail=True)
+        current = self.cmd('status').split('Unfinished batch End ', 1)[1].split()[0]
+        self.assertNotEqual(current, batch['snapshot'])
+        self.cmd(*review, current)
+        self.cmd(*close)
+        self.cmd('build')
+        self.cmd('check')
+
     def test_reviewer_inputs_are_bound_before_the_planner_seals(self):
         task = self.submit()
         del task['review']['seal']

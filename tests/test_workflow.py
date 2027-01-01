@@ -48,13 +48,15 @@ class WorkflowTests(unittest.TestCase):
     def test_compare_without_writes(self):
         tool = ROOT / 'compare.py'
         result = self.invoke(tool, str(self.game))
-        self.assertEqual(result.count('MATCH '), 15, result)
+        self.assertEqual(result.count('MATCH '), 16, result)
+        (self.game / '.gitattributes').write_text('*.asset -text\n', encoding='utf-8')
         (self.game / 'AGENTS.md').write_text('Local rules', encoding='utf-8')
         (self.game / 'workflow/design.md').unlink()
         (self.game / 'tools/gameflow.py').write_text('raise RuntimeError()', encoding='utf-8')
         before = self.files()
         result = self.invoke(tool, str(self.game))
         self.assertRegex(result, r'DIFFERENT\s+AGENTS.md')
+        self.assertRegex(result, r'DIFFERENT\s+\.gitattributes')
         self.assertRegex(result, r'MISSING\s+workflow/design.md')
         self.assertEqual(self.files(), before)
 
